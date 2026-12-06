@@ -6,6 +6,7 @@ import { FilePathChip } from "./file-path-chip";
 import { CitationChip } from "./citation-chip";
 import { actionForBinding, eventBinding, kbdEventForAction } from "@/src/core";
 import { cn } from "../lib/utils";
+import { isCoarsePointer } from "./use-viewport";
 import {
 	adjacentPathRange, atomicPathRange, clampPathSelection, insertCitation, insertFilePaths, locateToken,
 	normalizePathEdit, normalizePathInputValue, pathInputStaticRange, PathInputHistory, readNativePathInputChips, readPathInput, readPathSelection, renderPathInput,
@@ -315,7 +316,8 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			},
 		};
 		paint(saved, false);
-		if (initial.current.autoFocus) { root.focus(); restorePathSelection(root, saved); }
+		// Never on a touch screen: mount focus would raise the soft keyboard unasked.
+		if (initial.current.autoFocus && !isCoarsePointer()) { root.focus(); restorePathSelection(root, saved); }
 		root.addEventListener(INSERT_FILE_PATHS_EVENT, insertEvent);
 		root.addEventListener(INSERT_CITATION_EVENT, insertCitationEvent);
 		root.addEventListener(UPDATE_CITATION_EVENT, updateCitationEvent);

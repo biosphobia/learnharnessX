@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import { flushSync } from "react-dom";
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fitGraphView, fitZoomFor, zoomedGraphView, type Viewport } from "@/components/pan-zoom";
+import { fitGraphView, fitZoomFor, pinchedGraphView, zoomedGraphView, type Pinch, type Viewport } from "@/components/pan-zoom";
 import {
 	blockLayout,
 	chartMeasure,
@@ -671,9 +671,33 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 	// per-frame — the transition is off while dragging or it rubber-bands.
 	const [panning, setPanning] = useState(false);
 	const dragRef = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+	// Two fingers pinch (touch only — a mouse is always one pointer). The
+	// pinch is measured from its start; when one finger lifts, the other
+	// carries on as a pan from the view the pinch reached.
+	const touchesRef = useRef(new Map<number, { x: number; y: number }>());
+	const pinchRef = useRef<{ view: Viewport; from: Pinch } | null>(null);
+	const pinchViewRef = useRef<Viewport | null>(null);
+	const readPinch = (el: HTMLElement): Pinch => {
+		const rect = el.getBoundingClientRect();
+		const [a, b] = Array.from(touchesRef.current.values(), (p) => ({ x: p.x - rect.left, y: p.y - rect.top }));
+		return { a: a!, b: b! };
+	};
 	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (e.button !== 0) return;
 		if ((e.target as HTMLElement).closest("button")) return;
+		if (e.pointerType === "touch") {
+			const touches = touchesRef.current;
+			if (touches.size >= 2) return;
+			touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			e.currentTarget.setPointerCapture(e.pointerId);
+			if (touches.size === 2) {
+				dragRef.current = null;
+				pinchRef.current = { view, from: readPinch(e.currentTarget) };
+				pinchViewRef.current = view;
+				setPanning(true);
+				return;
+			}
+		}
 		if (atFloor) return;
 		dragRef.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y, moved: false };
 		setPanning(true);
@@ -681,6 +705,17 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 		e.currentTarget.setPointerCapture(e.pointerId);
 	};
 	const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+		const touches = touchesRef.current;
+		if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		const pinch = pinchRef.current;
+		if (pinch) {
+			if (touches.size < 2) return;
+			const next = pinchedGraphView(pinch.view, pinch.from, readPinch(e.currentTarget), fitZoom, box, size);
+			pinchViewRef.current = next;
+			userAdjustedRef.current = true;
+			setView(next);
+			return;
+		}
 		const d = dragRef.current;
 		if (!d) return;
 		d.moved = true;
@@ -689,6 +724,17 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 		);
 	};
 	const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+		const touches = touchesRef.current;
+		touches.delete(e.pointerId);
+		if (pinchRef.current) {
+			pinchRef.current = null;
+			const [rest] = touches.values();
+			const reached = pinchViewRef.current;
+			if (rest && reached) {
+				dragRef.current = { px: rest.x, py: rest.y, x: reached.x, y: reached.y, moved: true };
+				return;
+			}
+		}
 		const d = dragRef.current;
 		if (d) {
 			dragRef.current = null;
@@ -783,7 +829,8 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 						</div>
 						<PlanLayoutProbe probe={plan.probe} />
 						<div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between p-2">
-							<span className="text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
+							<span className="text-xs text-muted-foreground/60 pointer-coarse:hidden">Drag to pan · scroll to zoom</span>
+							<span className="hidden text-xs text-muted-foreground/60 pointer-coarse:inline">Drag to pan · pinch to zoom</span>
 							<div className="flex gap-1">
 								<Hint label="Zoom out" side="bottom">
 <button

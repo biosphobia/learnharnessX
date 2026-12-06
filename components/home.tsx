@@ -20,6 +20,7 @@ import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { SessionStarter } from "@/components/start-session";
 import type { TurnUsage } from "@/src/core";
+import { isCoarsePointer, useCoarsePointer } from "./use-viewport";
 
 /**
  * Home — the knowledge graph is the main view, full-bleed edge to edge
@@ -38,6 +39,7 @@ export function Home({
 	rendering?: boolean;
 }) {
 	const controller = useOptionalInteractionLayers();
+	const coarse = useCoarsePointer();
 	const router = useRouter();
 	const pathname = usePathname();
 	const bodyRef = useRef<HTMLDivElement>(null);
@@ -92,7 +94,8 @@ export function Home({
 			dictationWasActiveRef.current = true;
 		} else if (dictationWasActiveRef.current) {
 			dictationWasActiveRef.current = false;
-			if (isInteractionScopeEligible(topicInputRef.current, controller)) topicInputRef.current!.focus();
+			// Not on a touch screen: focus would raise the soft keyboard.
+			if (!isCoarsePointer() && isInteractionScopeEligible(topicInputRef.current, controller)) topicInputRef.current!.focus();
 		}
 	}, [dictation.active, controller]);
 
@@ -272,13 +275,16 @@ export function Home({
 								dictation.cancel();
 								return;
 							}
-							if (e.key === "Enter" && !e.shiftKey) {
+							// Touch: the soft keyboard's Enter is a newline; the
+							// button (or a hardware ⌘/Ctrl+Enter) starts.
+							if (e.key === "Enter" && !e.shiftKey && (!coarse || e.metaKey || e.ctrlKey)) {
 								e.preventDefault();
 								void start();
 							}
 						}}
 						placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
 						autoFocus
+						enterKeyHint={coarse ? "enter" : undefined}
 						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 					/>
 					<AttachFilesButton editorRef={topicInputRef} />

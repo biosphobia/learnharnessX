@@ -13,7 +13,9 @@
  * What the window listener refuses to touch:
  * - typing surfaces (input/textarea/select/contenteditable) — the focused
  *   surface owns its Enter (the dock field, the composer, settings);
- * - modified Enter (⇧↵ is a newline, ⌘/Ctrl↵ belongs to the surface).
+ * - modified Enter (⇧↵ is a newline, ⌘/Ctrl↵ belongs to the surface);
+ * - on a touch screen, any Enter while a field holds focus (the soft
+ *   keyboard's Enter is a newline there; the Send button submits).
  *
  * BUTTONS — the pointer/keyboard split (owner, keyboard round 2026-10-10):
  * a mouse click on a transcript control (a thinking toggle, a copy button)
@@ -39,6 +41,7 @@ import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
 import { isTypingSurface } from "@/src/core";
+import { isCoarsePointer } from "./use-viewport";
 
 /** Overlay roots whose buttons keep native Enter (hand-rolled menus mark
  *  themselves data-lh-menu; Radix poppers/dialogs carry their own attrs). */
@@ -60,6 +63,20 @@ export function buttonKeepsNativeEnter(el: HTMLElement): boolean {
 	return !!el.closest(OVERLAY_ROOTS);
 }
 
+/** Pure decision, exported for pins: on a touch screen, is a soft keyboard
+ *  typing into a field right now? Its Enter is that field's newline and
+ *  must never submit from here — even when the event reaches the window
+ *  retargeted (a field in a shadow root reports its host, not itself).
+ *  With no field focused, a hardware keyboard's Enter still submits. */
+export function softKeyboardOwnsEnter(coarse: boolean, active: Element | null): boolean {
+	if (!coarse) return false;
+	for (let el = active; el; el = el.shadowRoot?.activeElement ?? null) {
+		const tag = el.tagName;
+		if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable) return true;
+	}
+	return false;
+}
+
 /** Mount-scoped: while the dock is mounted (a problem/question is active),
  *  plain Enter anywhere outside a typing surface or button submits it. */
 export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLElement | null>): void {
@@ -71,7 +88,7 @@ export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLEle
 			if (e.key !== "Enter" || e.defaultPrevented || pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
 			if (!isInteractionScopeEligible(scopeRef ? scopeRef.current : document.body, controller)) return;
 			if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-			if (isTypingSurface(e)) return;
+			if (isTypingSurface(e) || softKeyboardOwnsEnter(isCoarsePointer(), document.activeElement)) return;
 			const target = e.target as HTMLElement | null;
 			if (target?.tagName === "BUTTON" && buttonKeepsNativeEnter(target)) return;
 			e.preventDefault();

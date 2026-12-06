@@ -71,7 +71,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, DumbbellIcon, EllipsisIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDock } from "./plugin-question-dock";
@@ -88,7 +88,7 @@ import { createCiteAction, type CitationEditTarget } from "@/components/citation
 import { CitationActionsContext, type CitationActions } from "@/components/citation-chip";
 import { CitationCommentPopover } from "@/components/citation-comment-popover";
 import { revealCitationSource } from "@/components/citation-source";
-import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
+import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover, SideThreadSheet } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useRouter } from "next/navigation";
 import { PracticeDock } from "@/components/practice-dock";
@@ -99,11 +99,14 @@ import { readPluginProblemSubmission, pluginProblemById } from "@/src/core";
 import { ThinkingCard, ProblemCard, type PracticeThinkingData } from "@/components/practice-cards";
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
-import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
+import { isCoarsePointer, useCoarsePointer, usePhoneLayout } from "@/components/use-viewport";
+import { registerBackHandler } from "@/components/host-back";
+import { MenuShell } from "@/components/menu-shell";
+import { placedPluginActions, pluginActionDisabled, PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginSessionViewInput } from "@/src/core";
 import type { SessionInputViewReader, SessionViewTargets, NativeQuestionViewState, ViewReaderRef } from "./session-view-readers";
-import type { JobRecord, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
+import type { DisclosureKind, JobRecord, KeyAction, Phase3, PluginActionContext, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
 import { isSubagentSteer, newestLearnerTurnFrom } from "./transcript-rows";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
 import {
@@ -111,7 +114,7 @@ import {
 	CompactionMomentDivider,
 	type CompactionDividerData,
 } from "@/components/compaction-divider";
-import { CoverageRing } from "@/components/extraction-coverage";
+import { CoverageMenuBlock, CoverageRing } from "@/components/extraction-coverage";
 import { Button } from "@/components/ui/button";
 import {
 	activeProblemOf,
@@ -127,7 +130,7 @@ import {
 	questionNeedsReveal,
 } from "@/src/core";
 import { ReadingThinkingField } from "@/components/reading-thinking";
-import { toggleAllDisclosures } from "@/components/disclosure-store";
+import { kindOpen, toggleAllDisclosures } from "@/components/disclosure-store";
 
 /**
  * Width tokens (wave-5 reskin, owner decision): the teaching PROSE spans the
@@ -315,6 +318,8 @@ export function Chat({
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight });
 
 	const controller = useOptionalInteractionLayers();
+	const phone = usePhoneLayout();
+	const coarse = useCoarsePointer();
 	const sessionFindScopeRef = useRef<HTMLDivElement | null>(null);
 	const pathname = usePathname();
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === `/chat/${encodeURIComponent(chatId)}`, viewKey: chatId, bodyRef: sessionFindScopeRef });
@@ -1092,7 +1097,8 @@ export function Chat({
 		} else if (dictationWasActiveRef.current) {
 			dictationWasActiveRef.current = false;
 			// Do not steal focus from a helper or a newer interaction owner.
-			if (!document.activeElement?.closest('[data-testid="side-thread"]') && isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
+			// Nor on a touch screen, where focus raises the soft keyboard.
+			if (!isCoarsePointer() && !document.activeElement?.closest('[data-testid="side-thread"]') && isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
 		}
 	}, [dictation.active, controller]);
 
@@ -1688,12 +1694,14 @@ export function Chat({
 								data-plugin-chrome-title
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
+								// Phone: the input takes the room the chips leave instead of
+								// pushing them off the page.
+								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content] max-sm:w-0 max-sm:min-w-0 max-sm:max-w-none max-sm:flex-1 max-sm:shrink"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
 							    mousedown handler. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-4 flex-1 max-sm:hidden" aria-hidden="true" />
 						</>
 					) : (
 					<>
@@ -1752,10 +1760,12 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
-					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{/* Phone: the bar keeps the title and the Plan chip; the rest
+					    of the cluster moves into the "more" menu below. */}
+					{!phone && kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
 					    instead of the phase chip. */}
-					{kind === "practice" ? (
+					{phone ? null : kind === "practice" ? (
 						<span
 							data-testid="phase-chip"
 							data-phase="practice"
@@ -1768,7 +1778,18 @@ export function Chat({
 					) : (
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
 					)}
-					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
+					{!phone && <PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />}
+					{(phone || coarse) && (
+						<SessionMoreMenu
+							phone={phone}
+							chatId={chatId}
+							practice={kind === "practice"}
+							phase={phases.at(-1) ?? "probe"}
+							expandByDefault={expandByDefault}
+							readContext={actionContext}
+							captureContext={captureActionContext}
+						/>
+					)}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
@@ -2066,6 +2087,7 @@ export function Chat({
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
 					pending={pending}
+					onQuestionThread={toggleQuestionThread}
 					onPrepareBuiltin={prepareBuiltin}
 					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
 					onPrepareThinking={prepareThinking}
@@ -2179,7 +2201,28 @@ export function Chat({
 					}}
 				/>
 				</Conversation>
-				{sideThread.state?.mode === "panel" && (
+				{/* Phone: one full-page sheet whichever mode the session holds. */}
+				{phone && sideThread.state && (
+					<SideThreadSheet onClose={closeSideThread}>
+						<SideThreadBody
+							key={sideThread.state.threadId}
+							sheet
+							state={sideThread.state}
+							chatId={chatId}
+							draft={sideThread.draftFor(sideThread.state.threadId)}
+							readDraft={sideThread.draftFor.bind(null, sideThread.state.threadId)}
+							dictation={sideDictationFor(sideThread.state.threadId)}
+							onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
+							onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
+							onStop={sideThread.stop}
+							onExpand={sideThread.expand}
+							onFloat={sideThread.float}
+							onClose={closeSideThread}
+							onCurrentStep={goToCurrentSideStep}
+						/>
+					</SideThreadSheet>
+				)}
+				{!phone && sideThread.state?.mode === "panel" && (
 					<SideThreadPanel>
 						<SideThreadBody
 							key={sideThread.state.threadId}
@@ -2199,7 +2242,7 @@ export function Chat({
 					</SideThreadPanel>
 				)}
 
-				{sideThread.state?.mode === "popover" && (
+				{!phone && sideThread.state?.mode === "popover" && (
 					<SideThreadPopover
 						state={sideThread.state}
 						chatId={chatId}
@@ -2389,6 +2432,131 @@ export function shouldStampGeometryMute(nextH: number, prevH: number, pending: b
 
 /** Reports the transcript's scroll element once StickToBottom attaches it
  *  (its ref lands after first render, like SessionMessageNavigation's). */
+/** Dock parts that own a finger drag themselves (taps, carets, sliders). */
+const DOCK_TOUCH_OWNERS = "button, a, input, textarea, select, [contenteditable], [role=textbox], [role=slider], [role=button]";
+const DOCK_TOUCH_SLOP = 8;
+
+/** Can a scroller between the touched node and the dock take this vertical
+ *  delta itself? (forwardDockWheel's walk, for a finger.) */
+function dockScrollerTakes(target: HTMLElement, root: HTMLElement, deltaY: number): boolean {
+	for (let n: HTMLElement | null = target; n && n !== root; n = n.parentElement) {
+		if (!/^(auto|scroll)$/.test(getComputedStyle(n).overflowY) || n.scrollHeight - n.clientHeight < 2) continue;
+		if (deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5) return true;
+	}
+	return false;
+}
+
+const MORE_ROW = "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40 pointer-coarse:py-2.5";
+
+/** The top bar's "more" menu — touch screens only. Find and the bulk
+ *  expand/collapse toggles otherwise live on keyboard shortcuts alone, so
+ *  every touch screen gets them here; a phone also finds the chips its bar
+ *  has no room for (phase, plugin actions, mapping coverage). */
+function SessionMoreMenu({ phone, chatId, practice, phase, expandByDefault, readContext, captureContext }: {
+	phone: boolean;
+	chatId: string;
+	practice: boolean;
+	phase: Phase3;
+	expandByDefault: Record<DisclosureKind, boolean>;
+	readContext: () => Extract<PluginActionContext, { placement: "top-bar"; surface: "session" }> | undefined;
+	captureContext: () => PluginActionContext | undefined;
+}) {
+	const [open, setOpen] = useState(false);
+	const trigger = useRef<HTMLButtonElement>(null);
+	const { snapshot, manager } = usePlugins();
+	useEffect(() => {
+		if (!open) return;
+		const dismiss = (event: PointerEvent) => {
+			const target = event.target as Node;
+			if (trigger.current?.contains(target) || document.querySelector('[data-testid="session-more-menu"]')?.contains(target)) return;
+			setOpen(false);
+		};
+		document.addEventListener("pointerdown", dismiss);
+		return () => document.removeEventListener("pointerdown", dismiss);
+	}, [open]);
+	// The same window event the shortcut sends, once the menu's own layer
+	// has closed (the listeners refuse while another layer is on top).
+	const run = (action: KeyAction) => {
+		setOpen(false);
+		setTimeout(() => window.dispatchEvent(new CustomEvent(kbdEventForChat(action), { cancelable: true })), 0);
+	};
+	const context = open && phone ? readContext() : undefined;
+	const pluginActions = context ? placedPluginActions(snapshot.plugins, context) : [];
+	return (
+		<>
+			<button
+				ref={trigger}
+				type="button"
+				data-testid="session-more"
+				aria-label="More"
+				aria-haspopup="menu"
+				aria-expanded={open}
+				onClick={() => setOpen((value) => !value)}
+				className="lh-no-drag -mr-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			>
+				<EllipsisIcon className="size-4" aria-hidden />
+			</button>
+			{open && (
+				<MenuShell
+					anchorRef={trigger}
+					testid="session-more-menu"
+					preferredSide="down"
+					align="right"
+					onClose={() => { setOpen(false); return "closed"; }}
+					menuClass="lh-no-drag flex w-60 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+				>
+					{phone && (
+						<div className="flex items-center px-2.5 py-1.5">
+							{practice ? (
+								<span data-testid="phase-chip" data-phase="practice" className="flex select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+									<DumbbellIcon className="size-3" />
+									Practice
+								</span>
+							) : (
+								<PhaseChip phase={phase} />
+							)}
+						</div>
+					)}
+					<button type="button" data-testid="session-more-find" className={MORE_ROW} onClick={() => run("find")}>
+						Find in session
+					</button>
+					{DISCLOSURE_KINDS.map((kind) => (
+						<button key={kind} type="button" data-testid={`session-more-${kind}`} className={MORE_ROW} onClick={() => run(DISCLOSURES[kind].action)}>
+							{kindOpen(kind, expandByDefault[kind]) ? "Collapse" : "Expand"} all: {DISCLOSURES[kind].label.toLowerCase()}
+						</button>
+					))}
+					{pluginActions.length > 0 && <div className="my-0.5 border-t border-border/60" aria-hidden="true" />}
+					{pluginActions.map((item) => (
+						<button
+							key={item.key}
+							type="button"
+							data-plugin-action={item.key}
+							disabled={item.busy || pluginActionDisabled(item.action, context!)}
+							className={MORE_ROW}
+							onClick={() => {
+								void manager?.runAction(item.pluginId, item.action, () => {
+									const captured = captureContext();
+									if (captured) setOpen(false);
+									return captured;
+								});
+							}}
+						>
+							{item.action.icon && <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: item.action.icon }} />}
+							<span className="min-w-0 truncate">{item.action.name}</span>
+						</button>
+					))}
+					{phone && !practice && (
+						<>
+							<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
+							<CoverageMenuBlock chatId={chatId} />
+						</>
+					)}
+				</MenuShell>
+			)}
+		</>
+	);
+}
+
 function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLElement | null) => void }) {
 	const { scrollRef } = useStickToBottomContext();
 	useEffect(() => {
@@ -2434,6 +2602,7 @@ export function DockOverlay({
 	dictationSlot,
 	dictationCancel,
 	setupCta,
+	onQuestionThread,
 	queuedSteers,
 }: {
 	viewReader?: SessionInputViewReader;
@@ -2510,6 +2679,9 @@ export function DockOverlay({
 	/** The persistent setup CTA (BYOK, owner 2026-09-22): the same pill
 	 *  home and /chat/new carry, above the composer while slots are unset. */
 	setupCta?: React.ReactNode;
+	/** Opens/closes the pending question's side thread — the on-screen twin
+	 *  of the keyboard shortcut, shown on touch screens only. */
+	onQuestionThread?: () => void;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
@@ -2781,6 +2953,51 @@ export function DockOverlay({
 		return () => root.removeEventListener("wheel", onWheel);
 	}, [scrollRef]);
 
+	// The touch twin of the wheel forward: on a phone an open question's
+	// dock covers most of the screen, and a finger dragging on it could not
+	// move the transcript at all. A vertical drag that starts on the dock's
+	// plain chrome (not a control or a field) and that no inner scroller can
+	// take scrolls the transcript instead. The move listeners sit on the
+	// touched node itself: the fold may detach it mid-drag, and a detached
+	// touch target no longer bubbles to the dock.
+	useEffect(() => {
+		const root = blockRef.current;
+		const el = scrollRef.current;
+		if (!root || !el) return;
+		const onStart = (start: TouchEvent) => {
+			const target = start.target as HTMLElement | null;
+			const first = start.touches[0];
+			if (start.touches.length !== 1 || !first || !target?.closest || target.closest(DOCK_TOUCH_OWNERS)) return;
+			const from = { x: first.clientX, y: first.clientY };
+			let lastY = from.y;
+			let forwarding = false;
+			const end = () => {
+				target.removeEventListener("touchmove", onMove);
+				target.removeEventListener("touchend", end);
+				target.removeEventListener("touchcancel", end);
+			};
+			const onMove = (move: TouchEvent) => {
+				const touch = move.touches[0];
+				if (move.touches.length !== 1 || !touch) { end(); return; }
+				if (!forwarding) {
+					const dx = touch.clientX - from.x;
+					const dy = touch.clientY - from.y;
+					if (Math.abs(dx) < DOCK_TOUCH_SLOP && Math.abs(dy) < DOCK_TOUCH_SLOP) return;
+					if (Math.abs(dx) > Math.abs(dy) || dockScrollerTakes(target, root, -dy)) { end(); return; }
+					forwarding = true;
+				}
+				if (move.cancelable) move.preventDefault();
+				el.scrollTop += lastY - touch.clientY;
+				lastY = touch.clientY;
+			};
+			target.addEventListener("touchmove", onMove, { passive: false });
+			target.addEventListener("touchend", end);
+			target.addEventListener("touchcancel", end);
+		};
+		root.addEventListener("touchstart", onStart, { passive: true });
+		return () => root.removeEventListener("touchstart", onStart);
+	}, [scrollRef]);
+
 	// Explicit expand (bar click): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside
 	// the collapse zone — the machine would instantly re-collapse the dock
@@ -2956,6 +3173,15 @@ export function DockOverlay({
 							}
 							claim={revealPending}
 						/>
+					)}
+					{pending && onQuestionThread && (
+						<div className="pointer-events-none mb-1 hidden justify-end pointer-coarse:flex">
+							<Button type="button" variant="ghost" size="icon-sm" data-testid="question-thread-button"
+								aria-label="Ask a side question about this question" title="Ask a side question"
+								className="pointer-events-auto text-muted-foreground" onClick={onQuestionThread}>
+								<MessageCircleQuestionIcon aria-hidden className="size-4" />
+							</Button>
+						</div>
 					)}
 					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 						{preparationStatus}

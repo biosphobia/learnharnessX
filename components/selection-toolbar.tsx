@@ -125,7 +125,7 @@ export function SelectionToolbar({ viewport, actions }: { viewport: HTMLElement 
 		const clear = () => setState(null);
 		const eligible = () => isInteractionScopeEligible(viewport, controller);
 		const unsubscribe = controller?.subscribe(() => { if (!eligible()) clear(); });
-		const update = (pointer: SelectionActionPoint | null) => {
+		const update = (pointer: SelectionActionPoint | null, touch = false) => {
 			if (!eligible()) { clear(); return; }
 			const capture = captureSelection(viewport, window.getSelection());
 			if (!capture || !actionsRef.current.some((action) => action.visible(capture))) { clear(); return; }
@@ -140,6 +140,7 @@ export function SelectionToolbar({ viewport, actions }: { viewport: HTMLElement 
 					bounds: viewportRect,
 					selectionRect: lines.at(-1) ?? capture.range.getBoundingClientRect(),
 					pointer: onText ? pointer : null,
+					touch,
 					viewport: { width: window.innerWidth, height: window.innerHeight },
 				}),
 			});

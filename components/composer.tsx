@@ -7,6 +7,7 @@ import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { useCoarsePointer } from "./use-viewport";
 
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
@@ -149,6 +150,7 @@ export function Composer({
 	fileInsertion?: boolean;
 }) {
 	const controller = useOptionalInteractionLayers();
+	const coarse = useCoarsePointer();
 	const act = () => {
 		const action = enterAction({ busy, canSend, nextProblem });
 		if (action === "stop") onStop();
@@ -188,13 +190,16 @@ export function Composer({
 					// Chat convention: Enter sends, Shift+Enter is a newline.
 					// ⌘/Ctrl+Enter also sends — the universal submit shortcut
 					// across every input in the app (thinking field, answers).
-					if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+					// On a touch screen the soft keyboard's Enter is a newline
+					// (the editor's native edit); only the button sends.
+					if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (!e.shiftKey && !coarse))) {
 						e.preventDefault();
 						act();
 					}
 				}}
 				placeholder={placeholder}
 				autoFocus={autoFocus}
+				enterKeyHint={coarse ? "enter" : undefined}
 				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 			/>
 			<AttachFilesButton editorRef={editorRef} />
