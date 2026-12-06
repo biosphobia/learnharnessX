@@ -25,7 +25,9 @@ import org.json.JSONArray
 object ServerRuntime {
 	private const val TAG = "LearnHarness"
 	private const val LOG_LIMIT_BYTES = 1_000_000L
-	private const val READY_TIMEOUT_MS = 10 * 60_000L
+	// Debug builds also run on emulators without hardware acceleration,
+	// where the first page render alone can take many minutes.
+	private val READY_TIMEOUT_MS = (if (BuildConfig.DEBUG) 90 else 10) * 60_000L
 
 	sealed interface State {
 		data object Idle : State
