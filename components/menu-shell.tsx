@@ -150,7 +150,7 @@ export function usePhonePopoverClamp(ref: RefObject<HTMLElement | null>, open: b
 
 function sameStyle(a: MenuPlacement["style"], b: MenuPlacement["style"]): boolean {
 	const keys = Object.keys(a);
-	return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+	return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
 }
 
 type AnchorRect = { top: number; bottom: number; left: number; right: number };
@@ -299,7 +299,7 @@ export function MenuShell({
 				isPhoneLayout() ? menuRef.current.offsetWidth : undefined,
 			);
 			// Same decision = same object, so the settle pass below ends.
-			setPlaced((prev) => (prev && prev.side === p.side && prev.maxHeight === p.maxHeight && sameStyle(prev.style, p.style) ? prev : p));
+			setPlaced((prev) => (prev && prev.side === p.side && Object.is(prev.maxHeight, p.maxHeight) && sameStyle(prev.style, p.style) ? prev : p));
 		};
 		placeRef.current = place;
 		place();
@@ -320,7 +320,7 @@ export function MenuShell({
 	// measured is stale: place again once the capped layout exists. A menu
 	// that fits re-places to the same decision and stops there.
 	useLayoutEffect(() => {
-		if (placed !== null) placeRef.current();
+		if (placed !== null && isPhoneLayout()) placeRef.current();
 	}, [placed]);
 
 	// First pass: mounted hidden at the viewport's top-left so the layout
