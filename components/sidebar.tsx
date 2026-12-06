@@ -21,7 +21,7 @@ import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf,
 import { useSourceDirectory } from "@/components/source-directory";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
-import { SourceDragRow } from "@/components/source-folder-tree";
+import { MoveToMenu, SourceDragRow, type OrganizationItem } from "@/components/source-folder-tree";
 import { OverlayScrollArea } from "@/components/overlay-scroll";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import type { ChatListItem } from "@/src/core";
@@ -39,6 +39,13 @@ import { StartupMessage, type StartupMessageOffer } from "@/components/startup-m
  * sits inline next to the content and can stay open while working in a
  * session. Open state persists across pages (provider lives in the root
  * layout) and across reloads (localStorage).
+ *
+ * PHONE (below 640px, so never in the desktop window): there is no room
+ * beside the content, so the same sidebar is a slide-over DRAWER — fixed
+ * over the page with a dimmed backdrop, closed on every load, closed again
+ * by a backdrop tap, the Back button, or picking a destination. Its state is
+ * separate from the stored preference: `open` (the inline sidebar) is always
+ * false on a phone, so the page lays out at full width and keeps its toggle.
  */
 
 const STORAGE_KEY = "lh:sidebar-open";
@@ -62,6 +69,10 @@ const STORAGE_KEY = "lh:sidebar-open";
 import type { ChatGPTControlBridge, NativeSubscriptionControlBridge } from "@/src/core";
 import type { UpdateState } from "@/components/settings/update-settings.tsx";
 import { FilePathDropZone } from "@/components/file-path-drop-zone";
+import { isAndroidHost } from "@/components/host-platform";
+import { TouchHost } from "@/components/touch-host";
+import { usePhoneLayout } from "@/components/use-viewport";
+import { registerBackHandler } from "@/components/host-back";
 const SIDEBAR_AUTOCLOSE = 928;
 
 // Module scope, guarded for SSR (the server has no navigator).
@@ -77,6 +88,12 @@ declare global {
 			getPathForFile?: (file: File) => string;
 			/** Choose one original directory path, without reading its contents. */
 			chooseAttachmentFolder?: () => Promise<string | null>;
+			/** Android shell only: the system picker copies the chosen files (or
+			 *  one folder) into the app's Attachments folder and resolves to the
+			 *  copies' absolute paths. Empty when the learner cancels. */
+			pickAttachments?: (kind: "files" | "folder") => Promise<string[]>;
+			/** Android shell only: read one chosen folder's files for notes import. */
+			pickNotesFolder?: () => Promise<{ name: string; relativePath: string; type: string; data: string }[]>;
 			/** Open only the app-owned community plugins directory. */
 			openPluginsFolder?: () => Promise<void>;
 			/** External Next desktop-dev uses the server's web connections. */
@@ -104,9 +121,11 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
+const SidebarContext = createContext<{ open: boolean; toggle: () => void; drawer: boolean; closeDrawer: () => void }>({
 	open: false,
 	toggle: () => {},
+	drawer: false,
+	closeDrawer: () => {},
 });
 
 export function useSidebar() {
@@ -128,6 +147,16 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [narrow, setNarrow] = useState(false);
 	const [mounted, setMounted] = useState(false);
+	// The phone drawer: never persisted, never touches the stored preference.
+	const phone = usePhoneLayout();
+	const [drawer, setDrawer] = useState(false);
+	const closeDrawer = useCallback(() => setDrawer(false), []);
+	const pathname = usePathname();
+	useEffect(() => { setDrawer(false); }, [pathname, phone]);
+	useEffect(() => {
+		if (!phone || !drawer) return;
+		return registerBackHandler(() => { setDrawer(false); return true; });
+	}, [phone, drawer]);
 
 	useEffect(() => {
 		// Electron shell detection (merged chrome, 2026-09-17): keys the
@@ -139,6 +168,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			document.documentElement.classList.add("lh-electron");
 			document.documentElement.dataset.lhPlatform = window.lh?.platform ?? "";
 		}
+		// Android shell detection: keys the .lh-android CSS (app/globals.css),
+		// the touch counterpart of the Electron chrome rules. Same post-mount rule.
+		if (isAndroidHost()) document.documentElement.classList.add("lh-android");
 
 		// THE ZOOM TRUTH (owner round 7, 2026-10-05): ⌘±/⌘0 zoom the UI
 		// (Electron zoomFactor) while the native traffic lights stay
@@ -170,6 +202,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const toggle = useCallback(() => {
+		if (phone) {
+			setDrawer((v) => !v);
+			return;
+		}
 		// Opening while narrow (auto-closed, or the user's own closed-at-
 		// narrow): ask the shell to widen to the threshold — the resize
 		// listener flips `narrow` and the sidebar appears. The preference
@@ -185,7 +221,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow, open, phone]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -201,7 +237,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, toggle }}>
+		<SidebarContext.Provider value={{ open: !phone && open && !narrow, toggle, drawer: phone && drawer, closeDrawer }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
@@ -333,6 +369,7 @@ export function SessionRow({
 			type="button"
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
+			data-touch-menu=""
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
@@ -421,7 +458,8 @@ const KIND_FILTER_KEY = "lh:session-kind-filter";
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open: inline, toggle, drawer, closeDrawer } = useSidebar();
+	const open = inline || drawer;
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -442,8 +480,9 @@ function SessionsSidebar() {
 	   message is sent (and that message becomes its title). Search: a
 	   client-side filter over the poll snapshot — no server round trip. */
 	const newSession = useCallback(() => {
+		closeDrawer();
 		router.push("/chat/new");
-	}, [router]);
+	}, [router, closeDrawer]);
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
@@ -695,6 +734,9 @@ function SessionsSidebar() {
 	const [ctxFolderId, setCtxFolderId] = useState<string | null>(null);
 	const [deletingFolder, setDeletingFolder] = useState<{ id: string; name: string; copy: DeleteDialogCopy; scope: FolderDeletionScope } | null>(null);
 	const folderAnchorRef = useRef<HTMLElement | null>(null);
+	// "Move to…": the pick a finger makes instead of a drag; same move as a drop.
+	const [moving, setMoving] = useState<OrganizationItem | null>(null);
+	const moveAnchorRef = useRef<HTMLElement | null>(null);
 	const openFolderContext = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
 		e.preventDefault();
 		folderAnchorRef.current = e.currentTarget;
@@ -778,6 +820,7 @@ function SessionsSidebar() {
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
+								closeDrawer();
 								router.push(`/chat/${c.id}`);
 							}}
 							onContextMenu={(e) => openContext(e, c)}
@@ -824,11 +867,16 @@ function SessionsSidebar() {
 	});
 
 	return (
+		<>
+		{drawer && <div data-testid="sidebar-backdrop" aria-hidden="true" onClick={closeDrawer} className="fixed inset-0 z-40 bg-black/50" />}
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			// Phone: out of the row and over the page (see the note up top).
+			// `max-sm:w-0` keeps a stored desktop "open" from ever showing there.
+			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200 max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-40",
+				drawer ? "w-[min(18rem,85vw)]" : inline ? "w-72 max-sm:w-0" : "w-0")}
 			aria-hidden={!open}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className="flex h-full w-72 flex-col border-r bg-background max-sm:w-[min(18rem,85vw)]">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -852,6 +900,7 @@ function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label="Home"
+							onClick={closeDrawer}
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
 							<LhMark className="size-6" />
@@ -887,7 +936,7 @@ function SessionsSidebar() {
 						type="button"
 						data-testid="new-session-practice"
 						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
+						onClick={() => { closeDrawer(); router.push("/chat/new?mode=practice"); }}
 						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<DumbbellIcon className="size-3 shrink-0" />
@@ -945,6 +994,7 @@ function SessionsSidebar() {
 									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
+									closeDrawer();
 									router.push(`/chat/${target.id}`);
 									setKbdIndex(null);
 									e.currentTarget.blur();
@@ -1048,7 +1098,7 @@ function SessionsSidebar() {
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"
-								onClick={() => openSettings()}
+								onClick={() => { closeDrawer(); openSettings(); }}
 								data-testid="settings-entry"
 								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 							>
@@ -1083,10 +1133,24 @@ function SessionsSidebar() {
 								setRenamingId(ctxChatId);
 								setCtxChatId(null);
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
 						>
 							Rename
 						</button>
+						{organization && (
+							<button
+								type="button"
+								data-testid="ctx-move"
+								onClick={() => {
+									moveAnchorRef.current = ctxAnchorRef.current;
+									setMoving({ kind: "source", id: ctxChatId });
+									setCtxChatId(null);
+								}}
+								className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
+							>
+								Move to…
+							</button>
+						)}
 						{/* Export as Markdown (owner, release polish 2026-10-06): the
 					    session-markdown engine's user-facing debut — same-origin
 						    anchor download; the route's Content-Disposition names the
@@ -1105,7 +1169,7 @@ function SessionsSidebar() {
 								a.click();
 								a.remove();
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
 						>
 							Export as Markdown…
 						</button>
@@ -1117,7 +1181,7 @@ function SessionsSidebar() {
 								if (target) setDeleting(target);
 								setCtxChatId(null);
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground pointer-coarse:py-2.5"
 						>
 							Delete…
 						</button>
@@ -1144,7 +1208,7 @@ function SessionsSidebar() {
 							type="button"
 							data-testid="folder-ctx-rename"
 							onClick={() => { setRenamingFolderId(ctxFolderId); setCtxFolderId(null); }}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
 						>
 							Rename
 						</button>
@@ -1158,19 +1222,36 @@ function SessionsSidebar() {
 								else setFolderOpen(id, true);
 								setCreatingFolder({ parentId: id });
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
 						>
 							New subfolder
 						</button>
 						<button
 							type="button"
+							data-testid="folder-ctx-move"
+							onClick={() => {
+								moveAnchorRef.current = folderAnchorRef.current;
+								setMoving({ kind: "folder", id: ctxFolderId });
+								setCtxFolderId(null);
+							}}
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5"
+						>
+							Move to…
+						</button>
+						<button
+							type="button"
 							data-testid="folder-ctx-delete"
 							onClick={() => deleteFolder(ctxFolderId)}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground pointer-coarse:py-2.5"
 						>
 							Delete
 						</button>
 					</MenuShell>
+				)}
+
+				{moving && organization && (
+					<MoveToMenu anchorRef={moveAnchorRef} organization={organization} item={moving}
+						onMove={folderDrop.move} onClose={() => setMoving(null)} />
 				)}
 
 				{/* The two-option delete dialog (wave 6) — portaled to body
@@ -1190,6 +1271,7 @@ function SessionsSidebar() {
 					onDeleted={onFolderDeleted}
 				/>
 			</aside>
+		</>
 	);
 }
 
@@ -1207,6 +1289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}
 				<KeyboardShortcuts />
+				<TouchHost />
 				<PluginWidgets />
 				<StartupMessage />
 			</SettingsDialogProvider></InteractionLayersProvider>

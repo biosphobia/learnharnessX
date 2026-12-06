@@ -8,7 +8,7 @@ function harness() {
 	let delay = 0;
 	const marked = { marked: true };
 	const tracker = createLongPressTracker({
-		findTarget: (target) => (target === marked ? (marked as unknown as Element) : null),
+		findTarget: (target) => ((target as unknown) === marked ? (marked as unknown as Element) : null),
 		fire: (target, point) => fired.push({ target, ...point }),
 		setTimer: (run, ms) => { pending = run; delay = ms; return 1; },
 		clearTimer: () => { pending = null; },
