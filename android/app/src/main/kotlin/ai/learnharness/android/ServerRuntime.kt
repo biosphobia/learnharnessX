@@ -1,6 +1,7 @@
 package ai.learnharness.android
 
 import android.content.Context
+import android.system.Os
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -11,6 +12,7 @@ import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.zip.ZipInputStream
+import org.json.JSONArray
 
 /**
  * Owns the on-device server: the Android counterpart of the Electron shell's
@@ -217,8 +219,31 @@ object ServerRuntime {
 				}
 			}
 		}
+		createLinks(target)
 		marker.writeText(stamp)
 		return target
+	}
+
+	/** Recreates the payload's symlinks from links.json. A zip read with
+	 * ZipInputStream cannot carry them, and the server must see one copy of
+	 * each linked package. Paths and targets must stay inside the payload. */
+	private fun createLinks(target: File) {
+		val list = File(target, "links.json")
+		if (!list.exists()) return
+		val canonicalTarget = target.canonicalPath + File.separator
+		val links = JSONArray(list.readText())
+		for (index in 0 until links.length()) {
+			val row = links.getJSONObject(index)
+			val link = File(target, row.getString("path"))
+			val destination = row.getString("target")
+			val parent = link.parentFile ?: throw SecurityException("Unsafe payload link: ${link.path}")
+			parent.mkdirs()
+			val safe = !File(destination).isAbsolute &&
+				(parent.canonicalPath + File.separator).startsWith(canonicalTarget) &&
+				File(parent, destination).canonicalPath.startsWith(canonicalTarget)
+			if (!safe) throw SecurityException("Unsafe payload link: ${row.getString("path")}")
+			Os.symlink(destination, link.path)
+		}
 	}
 
 	/** No "ready" event exists: poll until the server answers anything. */

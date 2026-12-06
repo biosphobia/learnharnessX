@@ -8,9 +8,9 @@
  * The standalone trace carries the BUILD machine's native modules. This
  * script removes them and installs the Android builds of the same pinned
  * versions (PDF canvas and SVG renderer; both publish android-arm64 only).
- * Symlinks are materialized as directories: the app unpacks with plain zip
- * extraction, and build-server.mjs already guarantees every external-module
- * link targets a top-level package, so a copied link still resolves.
+ * Symlinks (Next's external-module links) cannot travel in the zip the app
+ * extracts, and copying their targets would load each package twice. They
+ * are listed in links.json instead; the app recreates them after unpacking.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -43,7 +43,7 @@ if (!fs.existsSync(path.join(STANDALONE, "server.js")) || !fs.existsSync(path.jo
 }
 
 fs.rmSync(STAGE, { recursive: true, force: true });
-fs.cpSync(STANDALONE, STAGE, { recursive: true, dereference: true });
+fs.cpSync(STANDALONE, STAGE, { recursive: true, verbatimSymlinks: true });
 for (const entry of REMOVE) fs.rmSync(path.join(STAGE, entry), { recursive: true, force: true });
 
 // Drop every host-platform native binary, then install the Android ones.
@@ -89,6 +89,26 @@ for (const { wrapper, native } of ANDROID_NATIVE) {
 	if (!fs.readdirSync(target).some((file) => file.endsWith(".node"))) fail(`${native}@${pinned} contains no native binary.`);
 	console.log(`[android-payload] native: ${native}@${pinned}`);
 }
+
+// Replace every symlink with a links.json row. Targets must stay inside the
+// payload; the app refuses anything else too.
+const links = [];
+const collectLinks = (directory) => {
+	for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+		const full = path.join(directory, entry.name);
+		if (entry.isSymbolicLink()) {
+			const target = fs.readlinkSync(full);
+			const resolved = path.resolve(directory, target);
+			if (path.isAbsolute(target) || path.relative(STAGE, resolved).startsWith("..")) fail(`REFUSING: link ${path.relative(STAGE, full)} → ${target} leaves the payload.`);
+			if (!fs.existsSync(resolved)) fail(`REFUSING: link ${path.relative(STAGE, full)} → ${target} has no target in the payload.`);
+			links.push({ path: path.relative(STAGE, full).split(path.sep).join("/"), target: target.split(path.sep).join("/") });
+			fs.rmSync(full);
+		} else if (entry.isDirectory()) collectLinks(full);
+	}
+};
+collectLinks(STAGE);
+fs.writeFileSync(path.join(STAGE, "links.json"), `${JSON.stringify(links, null, "\t")}\n`);
+console.log(`[android-payload] links: ${links.length}`);
 
 // Safety net shared with the desktop packager: no data or secrets in the payload.
 for (const leak of ["data", "auth.json", ".env", ".env.local"]) {

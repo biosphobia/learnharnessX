@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { registerBackHandler } from "@/components/host-back";
 import { fitGraphView, fitZoomFor, pinchedGraphView, zoomedGraphView, type Pinch, type Viewport } from "@/components/pan-zoom";
 import { renderMermaid, resolvedChartFont } from "@/components/mermaid-render";
 import { MermaidError } from "@/components/mermaid-error";
@@ -146,6 +147,10 @@ export function MermaidOverlay({
 		kind: "view", enabled: true, rootRef,
 		onClose: () => { onClose(); return "closed"; },
 	});
+	// A "view" layer is not on the Android Back button's Escape path.
+	const closeRef = useRef(onClose);
+	closeRef.current = onClose;
+	useEffect(() => registerBackHandler(() => { closeRef.current(); return true; }), []);
 
 	// ── pan/zoom viewport (same wiring as the plan popup) ──
 	const viewportRef = useRef<HTMLDivElement>(null);

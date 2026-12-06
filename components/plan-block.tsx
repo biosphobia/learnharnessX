@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import { flushSync } from "react-dom";
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { registerBackHandler } from "@/components/host-back";
 import { fitGraphView, fitZoomFor, pinchedGraphView, zoomedGraphView, type Pinch, type Viewport } from "@/components/pan-zoom";
 import {
 	blockLayout,
@@ -602,6 +603,10 @@ export function PlanPopup({ messages, onClose }: { messages: readonly PopupMessa
 		kind: "view", enabled: true, rootRef,
 		onClose: () => { onClose(); return "closed"; },
 	});
+	// A "view" layer is not on the Android Back button's Escape path.
+	const closeRef = useRef(onClose);
+	closeRef.current = onClose;
+	useEffect(() => registerBackHandler(() => { closeRef.current(); return true; }), []);
 
 	// ── pan/zoom viewport (harvested semantics: fit floor = the default) ──
 	const viewportRef = useRef<HTMLDivElement>(null);
