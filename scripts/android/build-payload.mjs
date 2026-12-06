@@ -31,7 +31,7 @@ const ANDROID_NATIVE = [
 /** Never part of the Android runtime: sources already compiled into .next
  * and repo documents the trace sweeps in. electron/ stays: the server-owned
  * subscription sign-in shares modules with the desktop shell. */
-const REMOVE = ["electron-builder.yml", "tests", "build", "docs", "examples", "skills", "components", "app", "lib", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "README.md", "eslint.config.mjs", "postcss.config.mjs", "components.json", "tsconfig.json", "package-lock.json"];
+const REMOVE = ["android", "electron-builder.yml", "tests", "build", "docs", "examples", "skills", "components", "app", "lib", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "README.md", "eslint.config.mjs", "postcss.config.mjs", "components.json", "tsconfig.json", "package-lock.json"];
 
 const fail = (message) => {
 	console.error(`[android-payload] ${message}`);
@@ -120,10 +120,12 @@ const walk = (directory) => {
 		const full = path.join(directory, entry.name);
 		if (entry.isDirectory()) walk(full);
 		else if (entry.name.endsWith(".node") && !/android/.test(entry.name)) stray.push(path.relative(STAGE, full));
+		// The trace must never pull a previous build of the app into the next one.
+		else if (entry.name.endsWith(".apk")) stray.push(path.relative(STAGE, full));
 	}
 };
 walk(STAGE);
-if (stray.length) fail(`REFUSING: non-Android native binaries remain:\n  ${stray.join("\n  ")}`);
+if (stray.length) fail(`REFUSING: non-Android native binaries or app packages remain:\n  ${stray.join("\n  ")}`);
 
 // Deterministic zip (sorted, fixed timestamps) so the stamp only changes when content does.
 fs.mkdirSync(ASSETS, { recursive: true });
