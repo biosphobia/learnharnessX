@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeMenuPlacement, menuAnchorRect, type MenuSide } from "../components/menu-shell.tsx";
+import { computeMenuPlacement, menuAnchorRect, viewportNudgeX, type MenuSide } from "../components/menu-shell.tsx";
 
 /**
  * The shared menu shell's placement decision (fix wave chunk B): the
@@ -78,6 +78,80 @@ describe("computeMenuPlacement — cap + position", () => {
 		const p = computeMenuPlacement(rect(400, 440), viewport(800), 300, "down", "left");
 		assert.equal(p.style.left, 100);
 		assert.ok(!("right" in p.style));
+	});
+});
+describe("computeMenuPlacement — horizontal clamp", () => {
+	const at = (left: number, right: number) => ({ top: 400, bottom: 440, left, right });
+	const phone = { width: 360, height: 800 };
+
+	it("a menu that fits places exactly as it does without a measured width", () => {
+		for (const align of ["left", "right"] as const) {
+			const bare = computeMenuPlacement(rect(400, 440), viewport(800), 300, "down", align);
+			const measured = computeMenuPlacement(rect(400, 440), viewport(800), 300, "down", align, 180);
+			assert.deepEqual(measured, bare);
+			// 100..300 anchor, 180 wide: fits a 360 phone on either edge too.
+			assert.deepEqual(
+				computeMenuPlacement(rect(400, 440), phone, 300, "down", align, 180),
+				computeMenuPlacement(rect(400, 440), phone, 300, "down", align),
+			);
+		}
+	});
+
+	it("right-aligned: shifts in when the menu's left edge would leave the viewport", () => {
+		// Anchor right edge at 200, menu 288 wide → left edge at −88.
+		const p = computeMenuPlacement(at(160, 200), phone, 300, "down", "right", 288);
+		assert.equal(p.style.right, 360 - 8 - 288); // left edge lands on the 8px margin
+		assert.ok(!("maxWidth" in p.style));
+	});
+
+	it("left-aligned: shifts in when the menu's right edge would leave the viewport", () => {
+		const p = computeMenuPlacement(at(200, 240), phone, 300, "down", "left", 288);
+		assert.equal(p.style.left, 360 - 8 - 288);
+		assert.ok(!("maxWidth" in p.style));
+	});
+
+	it("keeps the margin when the anchor itself hugs or crosses an edge", () => {
+		assert.equal(computeMenuPlacement(at(-20, 20), phone, 300, "down", "left", 100).style.left, 8);
+		assert.equal(computeMenuPlacement(at(340, 380), phone, 300, "down", "right", 100).style.right, 8);
+	});
+
+	it("a menu wider than the viewport is capped to it, margins on both sides", () => {
+		for (const width of [320, 360, 390]) {
+			for (const align of ["left", "right"] as const) {
+				const p = computeMenuPlacement(at(40, 120), { width, height: 800 }, 300, "down", align, 400);
+				assert.equal(p.style.maxWidth, width - 16);
+				assert.equal(p.style[align], 8);
+			}
+		}
+	});
+
+	it("a menu already sitting at its cap keeps the cap (no flapping)", () => {
+		const p = computeMenuPlacement(at(40, 120), phone, 300, "down", "left", 344);
+		assert.equal(p.style.maxWidth, 344);
+		assert.equal(p.style.left, 8);
+	});
+
+	it("the clamp never touches the vertical decision", () => {
+		const bare = computeMenuPlacement(at(160, 200), phone, 300, "up", "right");
+		const p = computeMenuPlacement(at(160, 200), phone, 300, "up", "right", 352);
+		assert.equal(p.side, bare.side);
+		assert.equal(p.maxHeight, bare.maxHeight);
+		assert.equal(p.style.bottom, bare.style.bottom);
+	});
+});
+describe("viewportNudgeX — the bespoke popovers' phone clamp", () => {
+	it("is 0 for a rect inside the margins", () => {
+		assert.equal(viewportNudgeX({ left: 8, right: 352 }, 360), 0);
+		assert.equal(viewportNudgeX({ left: 40, right: 296 }, 360), 0);
+	});
+	it("pulls a rect crossing the left edge to the 8px margin", () => {
+		assert.equal(viewportNudgeX({ left: -60, right: 228 }, 360), 68);
+	});
+	it("pulls a rect crossing the right edge to the 8px margin", () => {
+		assert.equal(viewportNudgeX({ left: 150, right: 406 }, 360), -54);
+	});
+	it("a rect as wide as the room pins its left edge to the margin", () => {
+		assert.equal(viewportNudgeX({ left: 30, right: 374 }, 360), -22);
 	});
 });
 describe("menuAnchorRect — the anchor seam", () => {
