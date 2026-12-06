@@ -132,6 +132,8 @@ object ServerRuntime {
 				put("LH_HOST_BRIDGE_URL", bridge.url)
 				put("LH_HOST_BRIDGE_SECRET", bridge.secret)
 				put("NEXT_TELEMETRY_DISABLED", "1")
+				// Android has no /etc/localtime; without TZ, Node reports UTC.
+				put("TZ", java.util.TimeZone.getDefault().id)
 				// Node's child_process shell default points into Termux's prefix.
 				put("SHELL", "/system/bin/sh")
 				put("PATH", "/system/bin")

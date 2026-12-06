@@ -211,9 +211,15 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     else if (active.tool === "eraser") syncInk();
     renderChrome();
   };
+  // Touch stays ignored wherever a pen or mouse is the way to draw (palm
+  // rejection). On a touch-first device a finger is the only tool, so it
+  // draws, until a pen is used on this pad; then fingers are palms again.
+  let penSeen = false;
+  const fingerDraws = () => !penSeen && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const down = (event: PointerEvent) => {
     const rightButton = event.pointerType === "mouse" && event.button === 2;
-    if (preparing || failure || !state.draft || pointerId !== undefined || event.pointerType === "touch" ||
+    if (event.pointerType === "pen") penSeen = true;
+    if (preparing || failure || !state.draft || pointerId !== undefined || (event.pointerType === "touch" && (!event.isPrimary || !fingerDraws())) ||
       (event.pointerType !== "pen" && event.button !== 0 && !rightButton)) return;
     event.preventDefault(); viewport.focus({ preventScroll: true });
     // Snapshot each button before locking the gesture: after Clear, Undo is

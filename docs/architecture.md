@@ -15,6 +15,7 @@ This reference describes the [repository source](README.md#about-these-docs). Se
 | `src/core/` | Contracts, record/view projections, domain algorithms; `input-events.ts`, `native-messages.ts`, `view.ts`, `graph.ts` |
 | `src/store/` | Filesystem adapters for chats, jobs, graph, settings, and credentials |
 | `electron/` | Desktop launch, navigation/permission guards, credential transport, browser helper, updater |
+| `android/` | Android launch of the same server and UI: Node runtime packaging, WebView host duties, demo-check bridge; see [Android](android.md) |
 
 [`eslint.config.mjs`](../eslint.config.mjs) restricts shell imports into `src/` to the core/server barrels, prevents core imports from IO layers, and prevents agents importing server/store adapters. Dependencies arrive through injected contexts/ports. These rules are not a proof of pure core, one composition root, or one writer per store: some core modules are Node-bound and excluded from the browser barrel; server modules can import adapters. Scripts, Electron, and tests are outside these zones.
 

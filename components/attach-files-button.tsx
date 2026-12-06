@@ -46,7 +46,7 @@ const noSubscribe = () => () => {};
 /** The bridge is fixed for the window's life; the server render is always
  *  the browser case, so hydration never mismatches. */
 function useDesktopPaths(): boolean {
-	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
+	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile || window.lh?.pickAttachments), () => false);
 }
 
 /** The choice menu owns Escape with the same layer law as MenuShell, while
@@ -127,7 +127,9 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 	const chooseFolder = async () => {
 		if (choosingFolder.current) return;
 		const editor = editorRef.current;
-		const choose = window.lh?.chooseAttachmentFolder;
+		// Android copies the picked folder into app storage and returns that copy.
+		const pick = window.lh?.pickAttachments;
+		const choose = pick ? async () => (await pick("folder"))[0] ?? null : window.lh?.chooseAttachmentFolder;
 		setOpen(false);
 		setNotice("");
 		if (!choose) { setNotice(BROWSER_NOTICE); return; }
@@ -138,6 +140,20 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 			const path = directoryReferencePath(chosen);
 			if (editor?.isConnected && editor === editorRef.current) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: [path] }));
 		} catch { setNotice("Could not choose a folder. Try again."); }
+		finally { choosingFolder.current = false; }
+	};
+	/** Android: the system picker's files are copied into the app's
+	 *  Attachments folder; the copies' paths chip exactly like desktop paths. */
+	const chooseHostFiles = async (pick: (kind: "files" | "folder") => Promise<string[]>) => {
+		if (choosingFolder.current) return;
+		const editor = editorRef.current;
+		setOpen(false);
+		setNotice("");
+		choosingFolder.current = true;
+		try {
+			const paths = (await pick("files")).filter((path) => { try { quoteFilePath(path); return true; } catch { return false; } });
+			if (paths.length > 0 && editor?.isConnected && editor === editorRef.current) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+		} catch { setNotice("Could not attach those files. Try again."); }
 		finally { choosingFolder.current = false; }
 	};
 	return (
@@ -184,7 +200,11 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				}}>
 				{open ? <>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
-						onClick={() => { setOpen(false); pickerRef.current?.click(); }}>Files</button>
+						onClick={() => {
+							const pick = window.lh?.pickAttachments;
+							if (pick) void chooseHostFiles(pick);
+							else { setOpen(false); pickerRef.current?.click(); }
+						}}>Files</button>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
 						onClick={() => { void chooseFolder(); }}>Folder</button>
 				</> : notice}
