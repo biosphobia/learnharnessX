@@ -90,6 +90,9 @@ jobs:
       - run: npm run plugins:setup
       # Server build, payload, repackaged Node runtime and Gradle in one step.
       - run: npm run android:build
+      - name: Shell unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testArm64DebugUnitTest
       - name: Save the APK
         uses: actions/upload-artifact@v7
         with:

@@ -57,7 +57,7 @@ See [Getting started](docs/getting-started.md) for model setup, dictation, files
 
 All three platforms support in-app updates.
 
-- **Android (arm64, Android 8+):** a debug-signed APK built by CI, installed by hand. It runs fully on the device. See [Android](docs/android.md) for installation, the differences from desktop, and building it yourself.
+- **Android (arm64, Android 8+):** an APK installed by hand once, which then updates itself. It runs fully on the device. See [Android](docs/android.md) for installation, the differences from desktop, and building it yourself.
 
 ## Your keys, your data
 

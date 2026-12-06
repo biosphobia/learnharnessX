@@ -11,10 +11,15 @@
 	if (window.lh || typeof __lhHost === "undefined" || window.top !== window) return;
 
 	var pending = new Map();
+	var updateListeners = new Set();
 	var nextId = 1;
 	__lhHost.onmessage = function (event) {
 		var message;
 		try { message = JSON.parse(event.data); } catch (_) { return; }
+		if (message.push === "update-status") {
+			updateListeners.forEach(function (listener) { try { listener(message.state); } catch (_) { /* a listener's own error */ } });
+			return;
+		}
 		var entry = pending.get(message.id);
 		if (!entry) return;
 		pending.delete(message.id);
@@ -51,6 +56,21 @@
 		 *  [{ name, relativePath, type, data (base64) }]. */
 		pickNotesFolder: function () {
 			return call("pickNotesFolder", {});
+		},
+		// The auto-update channel, with the desktop preload's contract.
+		onUpdateStatus: function (listener) {
+			updateListeners.add(listener);
+			send("updateSubscribe", {});
+			return function () { updateListeners.delete(listener); };
+		},
+		getUpdateState: function () {
+			return call("updateState", {});
+		},
+		checkForUpdates: function () {
+			return call("updateCheck", {}).then(function () {});
+		},
+		installUpdate: function () {
+			send("updateInstall", {});
 		},
 	};
 

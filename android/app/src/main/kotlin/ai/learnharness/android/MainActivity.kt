@@ -82,6 +82,14 @@ class MainActivity : ComponentActivity() {
 	private var pendingTree: ((Uri?) -> Unit)? = null
 	private var pendingLegacySave: (() -> Unit)? = null
 
+	/** The page's port, kept once it subscribes to update status. */
+	private var updateSubscriber: JavaScriptReplyProxy? = null
+	private val updateListener = Updater.Listener { snapshot ->
+		runOnUiThread {
+			updateSubscriber?.let { replySafely(it, JSONObject().put("push", "update-status").put("state", snapshot.toJson())) }
+		}
+	}
+
 	private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
 		val request = pendingMicrophone
 		pendingMicrophone = null
@@ -139,10 +147,13 @@ class MainActivity : ComponentActivity() {
 
 		ServerRuntime.addListener(serverListener)
 		ServerService.start(this)
+		Updater.addListener(updateListener)
+		Updater.onLaunch(this)
 	}
 
 	override fun onDestroy() {
 		ServerRuntime.removeListener(serverListener)
+		Updater.removeListener(updateListener)
 		unregisterReceiver(stoppedReceiver)
 		background.shutdownNow()
 		web.destroy()
@@ -152,6 +163,7 @@ class MainActivity : ComponentActivity() {
 	override fun onResume() {
 		super.onResume()
 		web.onResume()
+		Updater.foreground = true
 		// The process may have been kept while the server was stopped from the notification.
 		if (ServerRuntime.state is ServerRuntime.State.Idle) ServerService.start(this)
 	}
@@ -159,6 +171,7 @@ class MainActivity : ComponentActivity() {
 	override fun onPause() {
 		// Deliberately not web.onPause(): the page keeps its event streams so
 		// a turn finishing in the background is on screen when the learner returns.
+		Updater.foreground = false
 		super.onPause()
 	}
 
@@ -333,6 +346,13 @@ class MainActivity : ComponentActivity() {
 			"subscriptionBrowser" -> openSubscriptionBrowser(message.optString("action"), ::resolve, ::reject)
 			"pickAttachments" -> pickAttachments(message.optString("kind"), ::resolve, ::reject)
 			"pickNotesFolder" -> pickNotesFolder(::resolve, ::reject)
+			"updateSubscribe" -> updateSubscriber = reply
+			"updateState" -> resolve(Updater.snapshot.toJson())
+			"updateCheck" -> {
+				Updater.checkNow(this)
+				resolve(null)
+			}
+			"updateInstall" -> Updater.install(this)
 			else -> reject("Unknown host operation.")
 		}
 	}

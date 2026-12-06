@@ -50,6 +50,7 @@ object ServerRuntime {
 	private val listeners = CopyOnWriteArraySet<Listener>()
 	private var process: Process? = null
 	private var stopping = false
+	private var restarting = false
 
 	fun addListener(listener: Listener) {
 		listeners.add(listener)
@@ -74,7 +75,7 @@ object ServerRuntime {
 	@Synchronized
 	fun start(context: Context) {
 		val current = state
-		if (current is State.Preparing || current is State.Starting || current is State.Ready) return
+		if (restarting || current is State.Preparing || current is State.Starting || current is State.Ready) return
 		stopping = false
 		val app = context.applicationContext
 		publish(State.Preparing(unpacking = false))
@@ -98,10 +99,40 @@ object ServerRuntime {
 		publish(State.Idle)
 	}
 
+	/** Stops the server, waits for it to release the data directory, and
+	 * starts again. A staged content update takes over at that start. */
+	fun restart(context: Context) {
+		val app = context.applicationContext
+		val child = synchronized(this) {
+			if (restarting) return
+			restarting = true
+			process
+		}
+		Thread({
+			try {
+				stop(app)
+				if (child != null && !child.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
+					child.destroyForcibly()
+					child.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+				}
+			} finally {
+				synchronized(this) { restarting = false }
+				start(app)
+			}
+		}, "lh-server-restart").start()
+	}
+
 	private fun launch(context: Context) {
+		val content = try {
+			Updater.chooseContent(context)
+		} catch (error: Throwable) {
+			Log.e(TAG, "server start failed", error)
+			publish(State.Failed(error.message ?: error.javaClass.simpleName))
+			return
+		}
 		try {
 			killStaleServer(context)
-			val server = unpackPayload(context)
+			val server = unpackPayload(context, content)
 			publish(State.Starting)
 
 			val home = homeDirectory(context).apply { mkdirs() }
@@ -149,7 +180,8 @@ object ServerRuntime {
 				val code = child.waitFor()
 				log(context, "server exited (code=$code)")
 				val expected = synchronized(this) { stopping || process !== child }
-				if (!expected) {
+				// While starting, launch() itself reports the failure (and may fall back).
+				if (!expected && state is State.Ready) {
 					synchronized(this) { process = null }
 					publish(State.Failed("The server stopped unexpectedly (exit code $code)."))
 				}
@@ -157,11 +189,23 @@ object ServerRuntime {
 
 			val origin = "http://127.0.0.1:$port"
 			waitUntilUp(origin, child)
-			if (synchronized(this) { process === child }) publish(State.Ready(origin, secret))
+			if (synchronized(this) { process === child }) {
+				publish(State.Ready(origin, secret))
+				Updater.contentStarted(context, content)
+			}
 		} catch (error: Throwable) {
 			Log.e(TAG, "server start failed", error)
 			log(context, "start failed: ${error.stackTraceToString()}")
-			publish(State.Failed(error.message ?: error.javaClass.simpleName))
+			val stopped = synchronized(this) { stopping }
+			synchronized(this) {
+				process?.destroyForcibly()
+				process = null
+			}
+			hostBridge?.close()
+			hostBridge = null
+			// An update that cannot start gives way to the version before it.
+			if (!stopped && Updater.contentFailed(context, content)) return launch(context)
+			if (!stopped) publish(State.Failed(error.message ?: error.javaClass.simpleName))
 		}
 	}
 
@@ -184,23 +228,28 @@ object ServerRuntime {
 		return field.getInt(child)
 	}
 
-	/** Extracts assets/server.zip into files/server/<stamp>/ once per build.
-	 * A marker written last makes an interrupted extraction start over. */
-	private fun unpackPayload(context: Context): File {
-		val stamp = context.assets.open("server.stamp").bufferedReader().use { it.readText().trim() }
-		require(Regex("^[0-9a-f]{64}$").matches(stamp)) { "The server payload stamp is malformed." }
-		val root = File(context.filesDir, "server")
+	/** The chosen payload's directory. An update is unpacked when it is
+	 * downloaded; the APK's own payload is unpacked here on first use.
+	 * Older payloads are removed by Updater once this one has started. */
+	private fun unpackPayload(context: Context, content: Updater.Content): File {
+		val root = Updater.serverRoot(context)
+		val target = File(root, content.stamp)
+		if (File(target, ".unpacked").exists()) return target
+		check(content.stamp == Updater.bundledStamp(context)) { "The updated server files are missing." }
+		publish(State.Preparing(unpacking = true))
+		return unpack(root, content.stamp) { context.assets.open("server.zip") }
+	}
+
+	/** Extracts a payload archive into <root>/<stamp>/. A marker written
+	 * last makes an interrupted extraction start over. */
+	fun unpack(root: File, stamp: String, open: () -> java.io.InputStream): File {
 		val target = File(root, stamp)
 		val marker = File(target, ".unpacked")
-		root.listFiles()?.filter { it.name != stamp }?.forEach { it.deleteRecursively() }
-		if (marker.exists()) return target
-
-		publish(State.Preparing(unpacking = true))
 		target.deleteRecursively()
 		target.mkdirs()
 		val canonicalTarget = target.canonicalPath + File.separator
 		val buffer = ByteArray(1 shl 16)
-		ZipInputStream(context.assets.open("server.zip").buffered(1 shl 16)).use { zip ->
+		ZipInputStream(open().buffered(1 shl 16)).use { zip ->
 			while (true) {
 				val entry = zip.nextEntry ?: break
 				val out = File(target, entry.name)

@@ -11,6 +11,9 @@
 	<!-- Saving exports to Downloads on Android 9 and earlier. -->
 	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+	<!-- Installing a downloaded app update. The system still asks each time. -->
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
 	<uses-feature android:name="android.hardware.microphone" android:required="false" />
 
 	<application
@@ -44,5 +47,10 @@
 				android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
 				android:value="Runs the app's local server so tutoring sessions and background work continue while the app is in the background." />
 		</service>
+
+		<!-- The system installer's answer to an app update the app started. -->
+		<receiver
+			android:name=".Updater$InstallResultReceiver"
+			android:exported="false" />
 	</application>
 </manifest>

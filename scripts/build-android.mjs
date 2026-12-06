@@ -4,6 +4,9 @@
  *   node scripts/build-android.mjs            arm64 debug APK (devices)
  *   node scripts/build-android.mjs --emulator x86_64 debug APK (emulators)
  *   node scripts/build-android.mjs --skip-server   reuse the existing server payload
+ *   node scripts/build-android.mjs --release  signed arm64 APK plus the update
+ *                                             files of a release (needs the
+ *                                             signing key; see docs/android.md)
  *
  * Steps: Next standalone build → payload curation (shared with desktop) →
  * repackaged Node runtime → Android server asset → Gradle.
@@ -13,10 +16,16 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { shellFingerprint } from "./android/shell-fingerprint.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const args = new Set(process.argv.slice(2));
 const emulator = args.has("--emulator");
+const release = args.has("--release");
+if (release && emulator) {
+	console.error("[android] --release builds the device APK only.");
+	process.exit(1);
+}
 const abi = emulator ? "x86_64" : "arm64-v8a";
 const flavor = emulator ? "X86_64" : "Arm64";
 
@@ -40,7 +49,12 @@ if (!args.has("--skip-server")) {
 }
 step(`Preparing the Node runtime (${abi})`, process.execPath, ["scripts/android/prepare-node-runtime.mjs", abi]);
 step("Assembling the server asset", process.execPath, ["scripts/android/build-payload.mjs"]);
-step(`Building the APK (${abi})`, path.join(ROOT, "android", process.platform === "win32" ? "gradlew.bat" : "gradlew"), ["--no-daemon", `:app:assemble${flavor}Debug`], { cwd: path.join(ROOT, "android") });
+const type = release ? "release" : "debug";
+const gradleArgs = ["--no-daemon", `-PlhShellFingerprint=${shellFingerprint()}`];
+// Testing the updater: point a debug build at a feed of your own.
+if (process.env.LH_ANDROID_UPDATE_FEED) gradleArgs.push(`-PlhUpdateFeed=${process.env.LH_ANDROID_UPDATE_FEED}`);
+step(`Building the APK (${abi}, ${type})`, path.join(ROOT, "android", process.platform === "win32" ? "gradlew.bat" : "gradlew"), [...gradleArgs, `:app:assemble${flavor}${release ? "Release" : "Debug"}`], { cwd: path.join(ROOT, "android") });
 
-const apk = path.join("android", "app", "build", "outputs", "apk", emulator ? "x86_64" : "arm64", "debug", `app-${emulator ? "x86_64" : "arm64"}-debug.apk`);
+const apk = path.join("android", "app", "build", "outputs", "apk", emulator ? "x86_64" : "arm64", type, `app-${emulator ? "x86_64" : "arm64"}-${type}.apk`);
 console.log(`\n[android] APK: ${apk}`);
+if (release) step("Assembling the update files", process.execPath, ["scripts/android/make-update.mjs", apk]);

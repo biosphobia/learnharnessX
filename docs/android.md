@@ -6,16 +6,15 @@ This page covers installing, building, how the app is put together, and where it
 
 ## Install
 
-There is no store listing. CI builds a debug-signed APK on every pull request and push to `main`:
+There is no store listing. Download `learnharness-android-<version>.apk` from the newest **Android** release of [biosphobia/learnharnessX](https://github.com/biosphobia/learnharnessX/releases), copy it to the device and open it. Android asks you to allow installing from that source. After that the app [updates itself](#updates).
 
-1. Open the workflow run and download the **learnharness-android-arm64-debug** artifact.
-2. Copy the APK to the device and open it. Android asks you to allow installing from that source.
+CI also builds a debug-signed APK on every pull request and push to `main` (the **learnharness-android-arm64-debug** artifact of the workflow run). It is for testing and does not update itself.
 
 Requirements: Android 8.0 or newer on a 64-bit ARM device (`arm64-v8a`), with a current Android System WebView.
 
 The first launch unpacks the server and takes noticeably longer than later ones. A notification is shown while the app is running; see [Background work](#background-work).
 
-The debug APK is signed with a per-machine debug key. An APK built on another machine cannot update an installed one in place: uninstall first, which also removes the app's data.
+A debug APK is signed with a per-machine debug key. Android refuses to replace an installed app with one signed by a different key, so moving between a debug build and a release, or between debug builds from different machines, means uninstalling first, which also removes the app's data.
 
 ## Differences from desktop
 
@@ -29,12 +28,25 @@ The debug APK is signed with a per-machine debug key. An APK built on another ma
 | Interactive demos | Checked in a hidden WebView instead of the desktop browser helper. |
 | Coding questions | Tests that run with `node` or `sh` work. `python3` and compilers are not on the device, so those tests report "Could not run tests". |
 | Exports and downloads | Saved to the device's **Downloads** folder. |
-| Updates | No in-app updater. Install a newer APK. |
+| Updates | The app updates itself from this repository's Android releases; see [Updates](#updates). |
 | Community plugins folder | Lives in app storage; there is no "Open plugins folder" button. |
 | Keyboard | On a touch screen, Enter inserts a new line and the Send button submits. With a hardware keyboard and a mouse the desktop rule applies. |
 | Context menus | Long-press a session, folder or graph node. "Move to…" in those menus replaces drag and drop. |
 
 The phone layout applies below 640 px of width; wider screens (tablets, landscape) use the desktop layout with the touch affordances.
+
+## Updates
+
+A release build checks for a newer Android release when it starts and every 24 hours while it runs. **Settings → General** shows the version, a **Check for updates** button and the **Automatic updates** toggle, as on desktop.
+
+What happens depends on what changed in the release:
+
+- **Only the server and UI changed** (almost every release). The new server files are downloaded and unpacked in the background while you keep working. A **Restart** banner appears when they are ready; otherwise they take over the next time the app starts. Nothing else is asked. If the new version cannot start, the app returns to the one it was running and does not fetch that release again.
+- **The Android shell or the bundled Node runtime changed.** The new APK is downloaded and Android's install confirmation is shown, once per app start; the **Restart** banner and Settings show it again. The first time, Android also asks you to allow LearnHarness to install apps. Android does not let a sideloaded app replace itself without that confirmation.
+
+A restart for an update stops the server, so a running agent turn is interrupted and recovered the same way it is after any restart.
+
+Updates are trusted by signature, not by where they come from. Every release carries a manifest signed with the key that signs the APK, and the app checks it against the certificate it was itself installed with. An update that is unsigned, signed with another key, not newer than what is running, or that does not match the manifest's hash and size is discarded. Debug builds have no updater.
 
 ## Background work
 
@@ -57,6 +69,38 @@ The APK is written to `android/app/build/outputs/apk/<arm64|x86_64>/debug/`.
 
 `--skip-server` reuses an existing `.next/standalone` when only the shell changed.
 
+## Releasing
+
+Releases are signed with one long-lived key. Whoever holds it can publish updates that every installed app accepts, and if it is lost no update can ever be installed over the existing apps. Create it once, keep a backup somewhere safe, and never commit it:
+
+```bash
+keytool -genkeypair -v -keystore learnharness-android.p12 -storetype PKCS12 \
+  -alias learnharness -keyalg RSA -keysize 3072 -validity 10000 \
+  -dname "CN=LearnHarness Android"
+```
+
+`keytool` asks for a password; a PKCS#12 keystore uses the same one for the store and the key. Add four **Actions secrets** to the repository (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Output of `base64 -w0 learnharness-android.p12` |
+| `ANDROID_KEYSTORE_PASSWORD` | The password you chose |
+| `ANDROID_KEY_ALIAS` | `learnharness` |
+| `ANDROID_KEY_PASSWORD` | The same password |
+
+To publish version `X.Y.Z`:
+
+1. Set `"version": "X.Y.Z"` in `package.json` (higher than the last Android release) and commit.
+2. Push the tag `android-vX.Y.Z` on that commit.
+
+[`android-release.yml`](../.github/workflows/android-release.yml) builds and signs the APK, assembles the update files and publishes the release at once. Installed apps pick it up at their next start. Desktop releases (`v*` tags) are separate and unaffected.
+
+A release holds four files: the APK, `server-X.Y.Z.zip` (the server payload inside that APK), `android-update.json` (version, version code, shell fingerprint, and the hash and size of the other two) and `android-update.json.sig`. The shell fingerprint is a hash over the Gradle project, the app's sources and resources and the pinned Node runtime ([`shell-fingerprint.mjs`](../scripts/android/shell-fingerprint.mjs)); an installed app whose fingerprint equals the release's needs only the payload.
+
+The same build runs locally with the four `LH_ANDROID_KEYSTORE`, `LH_ANDROID_KEYSTORE_PASSWORD`, `LH_ANDROID_KEY_ALIAS` and `LH_ANDROID_KEY_PASSWORD` environment variables set (`LH_ANDROID_KEYSTORE` is the keystore's path): `npm run android:build -- --release` writes the release files to `android/app/build/update/`.
+
+To exercise the updater without publishing, build a debug APK with `LH_ANDROID_UPDATE_FEED` set to a feed URL of your own (the GitHub "list releases" JSON shape; plain HTTP is accepted for `127.0.0.1` only) and sign the test manifest with the debug keystore.
+
 The x86_64 build exists for emulator testing. The PDF canvas and SVG renderer publish no Android x86_64 binaries, so PDF page rendering and visual checks fail there; everything else runs.
 
 ## How it is put together
@@ -70,7 +114,7 @@ flowchart LR
     SERVER -->|demo checks| BRIDGE[Shell loopback bridge]
 ```
 
-- **Shell** (`android/app/src/main/kotlin/`): `ServerRuntime` unpacks the server asset once per build, starts it as a child process and waits for it to answer; `ServerService` is the foreground service; `MainActivity` hosts the WebView and performs the host duties Electron performs on desktop.
+- **Shell** (`android/app/src/main/kotlin/`): `ServerRuntime` unpacks the server asset once per build, starts it as a child process and waits for it to answer; `Updater` checks, verifies and stages updates and tells `ServerRuntime` which payload to run; `ServerService` is the foreground service; `MainActivity` hosts the WebView and performs the host duties Electron performs on desktop.
 - **Node runtime** (`scripts/android/prepare-node-runtime.mjs`): Android runs executables only from an app's native library directory. The script takes the Termux build of Node and its shared libraries, pinned by SHA-256 in `android/node-runtime.lock.json`, renames the libraries to collision-free `liblh_*.so` names with `patchelf`, and ships Node itself as `libnode.so`. `--update-lock` refreshes the pins from the Termux index; review the version changes before committing.
 - **Server payload** (`scripts/android/build-payload.mjs`): the curated standalone server that desktop also ships, with the build machine's native modules replaced by their Android builds, zipped as an app asset.
 - **Host bridge** (`android/app/src/main/assets/host-bridge.js`): injected into the app origin's main frame at document start. It is this platform's `window.lh`, the counterpart of `electron/preload.cjs`.
@@ -83,7 +127,7 @@ As on desktop, this is a boundary against other local apps and web pages, not us
 
 ### Data location
 
-App-private storage (`/data/data/ai.learnharness.android/files/`): `data/` (chats, jobs, graph, settings, plugins), `auth.json` and subscription credential files, `home/Attachments/`, `logs/server.log`. Uninstalling the app deletes all of it. Backups are disabled so keys are not copied off the device.
+App-private storage (`/data/data/ai.learnharness.android/files/`): `data/` (chats, jobs, graph, settings, plugins), `auth.json` and subscription credential files, `home/Attachments/`, `logs/server.log`, and the unpacked server under `server/`. Uninstalling the app deletes all of it. Backups are disabled so keys are not copied off the device.
 
 ## Troubleshooting
 
