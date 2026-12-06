@@ -10,6 +10,7 @@
 	<string name="startup_unpacking">Unpacking (first launch only)…</string>
 	<string name="startup_starting">Starting…</string>
 	<string name="startup_failed_title">LearnHarness could not start</string>
+	<string name="renderer_failed">The page stopped unexpectedly. If this keeps happening, update Android System WebView in the Play Store.</string>
 	<string name="startup_retry">Try again</string>
 	<string name="startup_copy_log">Copy log</string>
 	<string name="log_copied">Log copied</string>

@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
 	/** The page's port, kept once it subscribes to update status. */
 	private var updateSubscriber: JavaScriptReplyProxy? = null
 	private var bridgeScript: androidx.webkit.ScriptHandler? = null
+	private var lastRendererLoss = 0L
 	private val updateListener = Updater.Listener { snapshot ->
 		runOnUiThread {
 			updateSubscriber?.let { replySafely(it, JSONObject().put("push", "update-status").put("state", snapshot.toJson())) }
@@ -181,7 +182,14 @@ class MainActivity : ComponentActivity() {
 	@SuppressLint("SetJavaScriptEnabled")
 	private fun buildViews() {
 		root = FrameLayout(this)
-		web = WebView(this).apply {
+		web = createWebView()
+		root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+		buildStartupViews()
+	}
+
+	@SuppressLint("SetJavaScriptEnabled")
+	private fun createWebView(): WebView =
+		WebView(this).apply {
 			visibility = View.INVISIBLE
 			setBackgroundColor(getColor(R.color.window_background))
 			overScrollMode = View.OVER_SCROLL_NEVER
@@ -199,8 +207,34 @@ class MainActivity : ComponentActivity() {
 			webViewClient = AppWebViewClient()
 			webChromeClient = AppChromeClient()
 		}
-		root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+	/** The page's renderer process is gone (it crashed, or the system took
+	 * its memory). The WebView that owned it is unusable: replace it and
+	 * load the page again. A second loss within a minute stops the loop. */
+	private fun recoverRenderer(crashed: Boolean) {
+		ServerRuntime.log(this, "page renderer ${if (crashed) "crashed" else "was stopped by the system"}")
+		val lost = web
+		root.removeView(lost)
+		lost.destroy()
+		web = createWebView()
+		root.addView(web, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+		bridgeScript = null
+		updateSubscriber = null
+		origin = null
+		pageShown = false
+		val now = android.os.SystemClock.elapsedRealtime()
+		val repeated = lastRendererLoss != 0L && now - lastRendererLoss < 60_000
+		lastRendererLoss = now
+		val state = ServerRuntime.state
+		if (repeated || state !is ServerRuntime.State.Ready) {
+			startup.visibility = View.VISIBLE
+			startupSpinner.visibility = View.GONE
+			startupActions.visibility = View.VISIBLE
+			startupStatus.setText(R.string.renderer_failed)
+		} else showApp(state)
+	}
+
+	private fun buildStartupViews() {
 		val density = resources.displayMetrics.density
 		val pad = (24 * density).toInt()
 		startupSpinner = ProgressBar(this)
@@ -226,7 +260,10 @@ class MainActivity : ComponentActivity() {
 			visibility = View.GONE
 			addView(Button(this@MainActivity).apply {
 				setText(R.string.startup_retry)
-				setOnClickListener { ServerService.start(this@MainActivity) }
+				setOnClickListener {
+					val state = ServerRuntime.state
+					if (state is ServerRuntime.State.Ready) showApp(state) else ServerService.start(this@MainActivity)
+				}
 			})
 			addView(Button(this@MainActivity).apply {
 				setText(R.string.startup_copy_log)
@@ -529,6 +566,11 @@ class MainActivity : ComponentActivity() {
 			if (sameOrigin) return false
 			// Navigation never leaves the app origin; other pages open outside.
 			openExternal(target.toString())
+			return true
+		}
+
+		override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+			if (view === web) recoverRenderer(detail.didCrash())
 			return true
 		}
 
