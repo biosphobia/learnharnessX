@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
 	/** The page's port, kept once it subscribes to update status. */
 	private var updateSubscriber: JavaScriptReplyProxy? = null
+	private var bridgeScript: androidx.webkit.ScriptHandler? = null
 	private val updateListener = Updater.Listener { snapshot ->
 		runOnUiThread {
 			updateSubscriber?.let { replySafely(it, JSONObject().put("push", "update-status").put("state", snapshot.toJson())) }
@@ -302,9 +303,12 @@ class MainActivity : ComponentActivity() {
 				if (isMainFrame && sourceOrigin.toString().trimEnd('/') == state.origin) handleHostMessage(message.data.orEmpty(), reply)
 			}
 		}
-		if (previous == null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+		// Origin rules take no port wildcard, and the port changes with every
+		// server start: register the bridge for exactly this origin.
+		if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+			bridgeScript?.remove()
 			val script = assets.open("host-bridge.js").bufferedReader().use { it.readText() }
-			WebViewCompat.addDocumentStartJavaScript(web, script, setOf("http://127.0.0.1:*"))
+			bridgeScript = WebViewCompat.addDocumentStartJavaScript(web, script, setOf(state.origin))
 		}
 		pageShown = true
 		web.loadUrl("${state.origin}/")
