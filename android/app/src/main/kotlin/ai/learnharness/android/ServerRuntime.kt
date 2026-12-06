@@ -1,0 +1,265 @@
+package ai.learnharness.android
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URL
+import java.security.SecureRandom
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.zip.ZipInputStream
+
+/**
+ * Owns the on-device server: the Android counterpart of the Electron shell's
+ * startServer/waitUntilUp/killServer. It unpacks the server payload, runs it
+ * under the bundled Node as a child process on loopback, and reports state.
+ *
+ * One instance per app process. The foreground service keeps that process
+ * (and therefore this child) alive in the background.
+ */
+object ServerRuntime {
+	private const val TAG = "LearnHarness"
+	private const val LOG_LIMIT_BYTES = 1_000_000L
+	private const val READY_TIMEOUT_MS = 10 * 60_000L
+
+	sealed interface State {
+		data object Idle : State
+		data class Preparing(val unpacking: Boolean) : State
+		data object Starting : State
+		data class Ready(val origin: String, val secret: String) : State
+		data class Failed(val message: String) : State
+	}
+
+	fun interface Listener {
+		fun onState(state: State)
+	}
+
+	@Volatile
+	var state: State = State.Idle
+		private set
+
+	/** Loopback endpoint the server uses to reach the shell (demo checks). */
+	@Volatile
+	var hostBridge: HostBridgeServer? = null
+
+	private val listeners = CopyOnWriteArraySet<Listener>()
+	private var process: Process? = null
+	private var stopping = false
+
+	fun addListener(listener: Listener) {
+		listeners.add(listener)
+		listener.onState(state)
+	}
+
+	fun removeListener(listener: Listener) {
+		listeners.remove(listener)
+	}
+
+	private fun publish(next: State) {
+		state = next
+		for (listener in listeners) listener.onState(next)
+	}
+
+	fun homeDirectory(context: Context) = File(context.filesDir, "home")
+	fun attachmentsDirectory(context: Context) = File(homeDirectory(context), "Attachments")
+	fun logFile(context: Context) = File(File(context.filesDir, "logs"), "server.log")
+	private fun pidFile(context: Context) = File(context.filesDir, "server.pid")
+
+	/** Idempotent: a running or starting server is left alone. */
+	@Synchronized
+	fun start(context: Context) {
+		val current = state
+		if (current is State.Preparing || current is State.Starting || current is State.Ready) return
+		stopping = false
+		val app = context.applicationContext
+		publish(State.Preparing(unpacking = false))
+		Thread({ launch(app) }, "lh-server-start").start()
+	}
+
+	@Synchronized
+	fun stop(context: Context) {
+		stopping = true
+		process?.let { child ->
+			child.destroy()
+			Thread({
+				Thread.sleep(3000)
+				if (child.isAlive) child.destroyForcibly()
+			}, "lh-server-kill").start()
+		}
+		process = null
+		pidFile(context.applicationContext).delete()
+		hostBridge?.close()
+		hostBridge = null
+		publish(State.Idle)
+	}
+
+	private fun launch(context: Context) {
+		try {
+			killStaleServer(context)
+			val server = unpackPayload(context)
+			publish(State.Starting)
+
+			val home = homeDirectory(context).apply { mkdirs() }
+			attachmentsDirectory(context).mkdirs()
+			val data = File(context.filesDir, "data").apply { mkdirs() }
+			val temp = File(context.cacheDir, "tmp").apply { deleteRecursively(); mkdirs() }
+			val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+			val node = File(nativeDir, "libnode.so")
+			if (!node.canExecute()) throw IllegalStateException("The bundled Node runtime is missing from ${nativeDir.path}.")
+
+			val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+			val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+			val bridge = HostBridgeServer(context).also { it.start() }
+			hostBridge = bridge
+
+			val builder = ProcessBuilder(node.path, File(server, "server.js").path)
+				.directory(server)
+				.redirectErrorStream(true)
+			builder.environment().apply {
+				put("NODE_ENV", "production")
+				put("PORT", port.toString())
+				put("HOSTNAME", "127.0.0.1")
+				put("HOME", home.path)
+				put("TMPDIR", temp.path)
+				put("LD_LIBRARY_PATH", nativeDir.path)
+				put("LH_DATA_DIR", data.path)
+				put("LH_AUTH_FILE", File(context.filesDir, "auth.json").path)
+				put("LH_ANDROID_HOST", "1")
+				put("LH_HOST_API_SECRET", secret)
+				put("LH_HOST_BRIDGE_URL", bridge.url)
+				put("LH_HOST_BRIDGE_SECRET", bridge.secret)
+				put("NEXT_TELEMETRY_DISABLED", "1")
+				// Node's child_process shell default points into Termux's prefix.
+				put("SHELL", "/system/bin/sh")
+				put("PATH", "/system/bin")
+			}
+
+			val child = builder.start()
+			synchronized(this) { process = child }
+			pidFile(context).writeText(pidOf(child).toString())
+			Thread({ pumpLog(context, child) }, "lh-server-log").start()
+			Thread({
+				val code = child.waitFor()
+				log(context, "server exited (code=$code)")
+				val expected = synchronized(this) { stopping || process !== child }
+				if (!expected) {
+					synchronized(this) { process = null }
+					publish(State.Failed("The server stopped unexpectedly (exit code $code)."))
+				}
+			}, "lh-server-wait").start()
+
+			val origin = "http://127.0.0.1:$port"
+			waitUntilUp(origin, child)
+			if (synchronized(this) { process === child }) publish(State.Ready(origin, secret))
+		} catch (error: Throwable) {
+			Log.e(TAG, "server start failed", error)
+			log(context, "start failed: ${error.stackTraceToString()}")
+			publish(State.Failed(error.message ?: error.javaClass.simpleName))
+		}
+	}
+
+	/** A server left behind by a killed app process still holds the data
+	 * directory; one owner per profile is the server's documented rule. */
+	private fun killStaleServer(context: Context) {
+		val file = pidFile(context)
+		val pid = runCatching { file.readText().trim().toInt() }.getOrNull() ?: return
+		val commandLine = runCatching { File("/proc/$pid/cmdline").readText() }.getOrDefault("")
+		if (commandLine.contains("libnode.so")) {
+			android.os.Process.killProcess(pid)
+			Thread.sleep(300)
+		}
+		file.delete()
+	}
+
+	private fun pidOf(child: Process): Int {
+		val field = child.javaClass.getDeclaredField("pid")
+		field.isAccessible = true
+		return field.getInt(child)
+	}
+
+	/** Extracts assets/server.zip into files/server/<stamp>/ once per build.
+	 * A marker written last makes an interrupted extraction start over. */
+	private fun unpackPayload(context: Context): File {
+		val stamp = context.assets.open("server.stamp").bufferedReader().use { it.readText().trim() }
+		require(Regex("^[0-9a-f]{64}$").matches(stamp)) { "The server payload stamp is malformed." }
+		val root = File(context.filesDir, "server")
+		val target = File(root, stamp)
+		val marker = File(target, ".unpacked")
+		root.listFiles()?.filter { it.name != stamp }?.forEach { it.deleteRecursively() }
+		if (marker.exists()) return target
+
+		publish(State.Preparing(unpacking = true))
+		target.deleteRecursively()
+		target.mkdirs()
+		val canonicalTarget = target.canonicalPath + File.separator
+		val buffer = ByteArray(1 shl 16)
+		ZipInputStream(context.assets.open("server.zip").buffered(1 shl 16)).use { zip ->
+			while (true) {
+				val entry = zip.nextEntry ?: break
+				val out = File(target, entry.name)
+				if (!out.canonicalPath.startsWith(canonicalTarget)) throw SecurityException("Unsafe payload entry: ${entry.name}")
+				if (entry.isDirectory) {
+					out.mkdirs()
+					continue
+				}
+				out.parentFile?.mkdirs()
+				FileOutputStream(out).use { stream ->
+					while (true) {
+						val read = zip.read(buffer)
+						if (read < 0) break
+						stream.write(buffer, 0, read)
+					}
+				}
+			}
+		}
+		marker.writeText(stamp)
+		return target
+	}
+
+	/** No "ready" event exists: poll until the server answers anything. */
+	private fun waitUntilUp(origin: String, child: Process) {
+		val deadline = System.currentTimeMillis() + READY_TIMEOUT_MS
+		while (System.currentTimeMillis() < deadline) {
+			if (!child.isAlive) throw IllegalStateException("The server exited while starting. See the log for details.")
+			try {
+				val connection = URL("$origin/").openConnection() as HttpURLConnection
+				connection.connectTimeout = 1000
+				connection.readTimeout = 30_000
+				connection.instanceFollowRedirects = false
+				connection.responseCode
+				connection.disconnect()
+				return
+			} catch (_: Exception) {
+				Thread.sleep(250)
+			}
+		}
+		throw IllegalStateException("The server did not answer within ${READY_TIMEOUT_MS / 60_000} minutes.")
+	}
+
+	private fun pumpLog(context: Context, child: Process) {
+		runCatching {
+			child.inputStream.bufferedReader().forEachLine { line -> log(context, "server: $line") }
+		}
+	}
+
+	@Synchronized
+	fun log(context: Context, line: String) {
+		Log.i(TAG, line)
+		runCatching {
+			val file = logFile(context)
+			file.parentFile?.mkdirs()
+			if (file.length() > LOG_LIMIT_BYTES) {
+				val previous = File(file.parentFile, "server.log.1")
+				previous.delete()
+				file.renameTo(previous)
+			}
+			file.appendText("[${java.time.Instant.now()}] $line\n")
+		}
+	}
+
+	fun logTail(context: Context, maxChars: Int = 6000): String =
+		runCatching { logFile(context).readText().takeLast(maxChars) }.getOrDefault("")
+}

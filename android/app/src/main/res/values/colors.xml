@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matches the app's default theme background so launch does not flash. -->
+<resources>
+	<color name="window_background">#141414</color>
+	<color name="startup_text">#EDEDED</color>
+	<color name="startup_muted">#9A9A9A</color>
+</resources>

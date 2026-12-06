@@ -54,9 +54,37 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
 	return allowed.includes(hostname);
 }
 
+/** Android host mode: the app shell runs this server on loopback, where any
+ * other app on the device can reach the port. A WebView cannot add a header
+ * to page requests the way Electron does, so the shell stores a per-launch
+ * secret as a cookie for the app origin and every API request must carry it. */
+export const HOST_SECRET_COOKIE = "lh_host";
+
+export function androidHostMode(env: Record<string, string | undefined> = process.env): boolean {
+	return env.LH_ANDROID_HOST === "1";
+}
+
+/** Fails closed: a missing or short secret authorizes nothing. */
+export function hostCookieAuthorized(headers: Headers, env: Record<string, string | undefined> = process.env): boolean {
+	const expected = env.LH_HOST_API_SECRET;
+	if (!expected || expected.length < 64) return false;
+	const wanted = Buffer.from(expected);
+	for (const part of (headers.get("cookie") ?? "").split(";")) {
+		const separator = part.indexOf("=");
+		if (separator < 0 || part.slice(0, separator).trim() !== HOST_SECRET_COOKIE) continue;
+		const actual = Buffer.from(part.slice(separator + 1).trim());
+		if (actual.length === wanted.length && timingSafeEqual(actual, wanted)) return true;
+	}
+	return false;
+}
+
 /** Shared by Proxy and the streamed document route that deliberately bypasses
  * Proxy's truncated body clone. Check before any route-specific work. */
 export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
+	if (androidHostMode(env)) {
+		if (!hostCookieAuthorized(request.headers, env)) return "API access requires the LearnHarness app.";
+		return browserAPIRefusal(request, env);
+	}
 	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
 	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
 }

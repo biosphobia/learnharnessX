@@ -365,7 +365,61 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
 
 // ─── Demo execution ──────────────────────────────────────────────────────────
 
+/** Android host: there is no Chromium to drive, so the app shell checks the
+ * demo in a hidden WebView and answers over its loopback bridge. */
+export function hostBridgeTarget(env: Record<string, string | undefined> = process.env): { url: string; secret: string } | null {
+	const url = env.LH_HOST_BRIDGE_URL;
+	const secret = env.LH_HOST_BRIDGE_SECRET;
+	if (env.LH_ANDROID_HOST !== "1" || !url || !secret) return null;
+	try {
+		const parsed = new URL(url);
+		if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1") return null;
+	} catch {
+		return null;
+	}
+	return { url: url.replace(/\/+$/, ""), secret };
+}
+
+const stringList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+/** The shell's reply is a process boundary: rebuild the result from checked
+ * fields rather than trusting its shape. */
+export function parseHostDemoResult(body: unknown): DemoRunResult {
+	if (!body || typeof body !== "object") throw new Error("host demo check: malformed reply");
+	const record = body as Record<string, unknown>;
+	if (typeof record.error === "string") throw new Error(`host demo check: ${record.error}`);
+	const consoleErrors = stringList(record.consoleErrors);
+	const pageErrors = stringList(record.pageErrors);
+	const failedRequests = stringList(record.failedRequests);
+	return {
+		consoleErrors,
+		pageErrors,
+		failedRequests,
+		...("probeResult" in record ? { probeResult: record.probeResult } : {}),
+		ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0,
+	};
+}
+
+export async function runDemoOnHost(
+	target: { url: string; secret: string },
+	html: string,
+	opts: RunDemoOptions = {},
+	fetchImpl: typeof fetch = fetch,
+): Promise<DemoRunResult> {
+	const settleMs = opts.settleMs ?? 2000;
+	const response = await fetchImpl(`${target.url}/demo`, {
+		method: "POST",
+		headers: { "content-type": "application/json", "x-lh-host-bridge": target.secret },
+		body: JSON.stringify({ html, settleMs, ...(opts.probe ? { probe: opts.probe } : {}) }),
+		signal: AbortSignal.timeout(settleMs + 60_000),
+	});
+	if (!response.ok) throw new Error(`host demo check: HTTP ${response.status}`);
+	return parseHostDemoResult(await response.json());
+}
+
 async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
+	const host = hostBridgeTarget();
+	if (host) return runDemoOnHost(host, html, opts);
 	return withBrowserPage(page => runDemoOnPage(page, html, opts));
 }
 
@@ -678,9 +732,10 @@ export const realHeadless: HeadlessApi = {
 	available() {
 		// The helper binary exists by construction in the packaged app; in dev
 		// it resolves via the electron package. System Chrome widens coverage.
-		return browserServiceBinary() !== null || resolveChromeExecutablePath() !== null;
+		return hostBridgeTarget() !== null || browserServiceBinary() !== null || resolveChromeExecutablePath() !== null;
 	},
 	unavailableReason() {
+		if (hostBridgeTarget() !== null) return null;
 		return browserServiceBinary() === null && resolveChromeExecutablePath() === null ? NO_CHROME_MESSAGE : null;
 	},
 	runDemo,
