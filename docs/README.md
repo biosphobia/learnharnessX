@@ -16,6 +16,7 @@
 - [Prompt composition](../src/agent/prompts/README.md) — source fragments and user overrides.
 - [Tool-content recovery](tool-content-recovery.md) — display-only recovery of model-authored escaping defects.
 - [Desktop builds and releases](desktop-release.md) — packaging, release gates, and updates.
+- [Android](android.md) — installing the APK, differences from desktop, building, and how the app is put together.
 
 ## Teaching method
 

@@ -1,0 +1,32 @@
+{
+	"comment": "Pinned Termux packages that make up the Android Node runtime. Regenerate with: node scripts/android/prepare-node-runtime.mjs --update-lock",
+	"repository": "https://packages.termux.dev/apt/termux-main",
+	"abis": {
+		"arm64-v8a": {
+			"termuxArch": "aarch64",
+			"packages": {
+				"nodejs": { "version": "26.14.0", "filename": "pool/main/n/nodejs/nodejs_26.14.0_aarch64.deb", "sha256": "04d8939b6fc4ff3d7c42d46c9700a214813e51e1385451eb2d52725bf269618c" },
+				"libc++": { "version": "30", "filename": "pool/main/libc/libc++/libc++_30_aarch64.deb", "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca" },
+				"openssl": { "version": "1:3.6.5", "filename": "pool/main/o/openssl/openssl_1:3.6.5_aarch64.deb", "sha256": "a2fb7856875e63ef6b90442752e05974813372c3ca86d2513a78ea43c67a0f8b" },
+				"c-ares": { "version": "1.34.9", "filename": "pool/main/c/c-ares/c-ares_1.34.9_aarch64.deb", "sha256": "623d84855e176f3f2a415d24c0e1d2f529356f4b5439bb3313e6d7ff0da4585c" },
+				"libicu": { "version": "79.1", "filename": "pool/main/libi/libicu/libicu_79.1_aarch64.deb", "sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c" },
+				"libsqlite": { "version": "3.54.1-2", "filename": "pool/main/libs/libsqlite/libsqlite_3.54.1-2_aarch64.deb", "sha256": "3f6368dbaa1faf4d6edf2844f6312d5eea25ebf1aea5912bd5cf622f7cb0083c" },
+				"zlib": { "version": "1.4", "filename": "pool/main/z/zlib/zlib_1.4_aarch64.deb", "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e" },
+				"libffi": { "version": "3.8.3", "filename": "pool/main/libf/libffi/libffi_3.8.3_aarch64.deb", "sha256": "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b" }
+			}
+		},
+		"x86_64": {
+			"termuxArch": "x86_64",
+			"packages": {
+				"nodejs": { "version": "26.14.0", "filename": "pool/main/n/nodejs/nodejs_26.14.0_x86_64.deb", "sha256": "0433cec3b02c9641f5a2e2b776c8433664dd5de15b781d77468415a537f61afa" },
+				"libc++": { "version": "30", "filename": "pool/main/libc/libc++/libc++_30_x86_64.deb", "sha256": "c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f" },
+				"openssl": { "version": "1:3.6.5", "filename": "pool/main/o/openssl/openssl_1:3.6.5_x86_64.deb", "sha256": "540f144592d23d35672976e175ede1b5d8cf464f153f646df5d4e6dcd8491a15" },
+				"c-ares": { "version": "1.34.9", "filename": "pool/main/c/c-ares/c-ares_1.34.9_x86_64.deb", "sha256": "ac96c37fcc9181d1a7095f60485457fe6c3d784a83b0e8e6e7af9b3bfceda237" },
+				"libicu": { "version": "79.1", "filename": "pool/main/libi/libicu/libicu_79.1_x86_64.deb", "sha256": "541410d7b425ebde5d4027c86218081925b15dc1e5cffaa45449bdc4b2256251" },
+				"libsqlite": { "version": "3.54.1-2", "filename": "pool/main/libs/libsqlite/libsqlite_3.54.1-2_x86_64.deb", "sha256": "a1fe361739b43c0c58ab559650c37b106f7bb7a7c8e1256e8b77bf0249145e5c" },
+				"zlib": { "version": "1.4", "filename": "pool/main/z/zlib/zlib_1.4_x86_64.deb", "sha256": "55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f" },
+				"libffi": { "version": "3.8.3", "filename": "pool/main/libf/libffi/libffi_3.8.3_x86_64.deb", "sha256": "b75e943f172715eaea431536a82993fcb5faecbcd35594155191ba99f371e473" }
+			}
+		}
+	}
+}

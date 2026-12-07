@@ -61,7 +61,10 @@ async function observeProcess(
 
   let child;
   try {
-    child = spawn(tests.program, tests.args, {
+    // The Android app ships Node as a library-named binary that is not on
+    // PATH; a recipe that asks for `node` means the runtime we are running on.
+    const program = process.platform === "android" && tests.program === "node" ? process.execPath : tests.program;
+    child = spawn(program, tests.args, {
       cwd,
       shell: false,
       windowsHide: true,

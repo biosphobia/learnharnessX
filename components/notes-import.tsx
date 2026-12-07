@@ -80,7 +80,7 @@ export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () 
 	}, [snapshot.completion]);
 	return {
 		errors: snapshot.errors, notices: snapshot.notices, importing: snapshot.importing,
-		onImportFiles: (files: FileList | null) => {
+		onImportFiles: (files: FileList | readonly File[] | null) => {
 			if (!files || files.length === 0) return;
 			latest.current.onStart?.();
 			pageImportQueue.append(Array.from(files));
@@ -90,7 +90,21 @@ export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () 
 
 /** PR198's shared Files / Folder native picker. Unlike the donor, it remains
  * available while work is running; later selections join the SAME queue. */
-export function NotesImportControl({ importing, onImportFiles }: { importing: boolean; onImportFiles: (files: FileList | null) => void }) {
+/** Android shell: a WebView's file input cannot choose a folder, so the host
+ * reads the chosen folder and hands its files over. Rebuild real Files with
+ * the folder-relative path a native folder input would have supplied. */
+export function hostFolderFiles(entries: readonly { name: string; relativePath: string; type: string; data: string }[]): File[] {
+	return entries.map((entry) => {
+		const binary = atob(entry.data);
+		const bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+		const file = new File([bytes], entry.name, { type: entry.type });
+		Object.defineProperty(file, "webkitRelativePath", { value: entry.relativePath });
+		return file;
+	});
+}
+
+export function NotesImportControl({ importing, onImportFiles }: { importing: boolean; onImportFiles: (files: FileList | readonly File[] | null) => void }) {
 	const filesRef = useRef<HTMLInputElement>(null);
 	const folderRef = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);
@@ -117,10 +131,15 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 				</button>
 			</Hint>
 			{open && (
-				<div ref={panelRef} role="menu" aria-label="Extract files into the graph" aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg">
+				<div ref={panelRef} role="menu" aria-label="Extract files into the graph" aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg max-sm:max-w-[calc(100vw-1rem)]">
 					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">For lessons, attach material to a session instead.</p></div>
 					{choices.map(([label, input]) => <button key={label} type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
-						onClick={() => { setOpen(false); input.current?.click(); }}>{label}</button>)}
+						onClick={() => {
+							setOpen(false);
+							const pickFolder = label === "Folder" ? window.lh?.pickNotesFolder : undefined;
+							if (pickFolder) void pickFolder().then((entries) => onImportFiles(hostFolderFiles(entries)), () => {});
+							else input.current?.click();
+						}}>{label}</button>)}
 				</div>
 			)}
 		</div>

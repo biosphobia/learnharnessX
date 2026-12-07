@@ -24,6 +24,7 @@ import type { ModelCatalogEntry } from "@/src/core";
 import { CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
 import { formatTokens } from "@/components/usage-format";
 import { SearchMenuList } from "./search-menu-list";
+import { isCoarsePointer } from "@/components/use-viewport";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
 	if (!cost) return "Unpriced";
@@ -163,7 +164,8 @@ export function ProviderMenuList({
 	const listRef = useRef<HTMLUListElement>(null);
 
 	useEffect(() => {
-		searchRef.current?.focus();
+		// Touch: no soft keyboard until the search is tapped.
+		if (!isCoarsePointer()) searchRef.current?.focus();
 	}, []);
 
 	useEffect(() => {
@@ -293,7 +295,8 @@ export function FontMenuList({
 	const listRef = useRef<HTMLUListElement>(null);
 
 	useEffect(() => {
-		searchRef.current?.focus();
+		// Touch: no soft keyboard until the search is tapped.
+		if (!isCoarsePointer()) searchRef.current?.focus();
 	}, []);
 
 	useEffect(() => {

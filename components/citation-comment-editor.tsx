@@ -5,6 +5,7 @@ import { CITATION_MAX_COMMENT_LENGTH } from "@/src/core";
 import { Button } from "./ui/button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { isCoarsePointer } from "./use-viewport";
 
 /**
  * THE CITATION COMMENT EDITOR (2026-10-31; behaviour follows T3 Code's
@@ -46,7 +47,9 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 	const [draft, setDraft] = useState(initial ?? "");
 	const areaRef = useRef<HTMLTextAreaElement>(null);
 	const tooLong = draft.length > CITATION_MAX_COMMENT_LENGTH;
-	useEffect(() => { if (isInteractionScopeEligible(areaRef.current, controller)) areaRef.current?.focus(); }, [controller]);
+	// The comment is optional: on a touch screen it waits for a tap rather
+	// than raising the soft keyboard over the cited text.
+	useEffect(() => { if (!isCoarsePointer() && isInteractionScopeEligible(areaRef.current, controller)) areaRef.current?.focus(); }, [controller]);
 	return (
 		<div className="flex flex-col gap-2">
 			<textarea

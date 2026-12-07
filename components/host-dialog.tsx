@@ -9,6 +9,7 @@ import { FocusScope } from "@radix-ui/react-focus-scope";
 import { hideOthers } from "aria-hidden";
 import { RemoveScroll } from "react-remove-scroll";
 import { useBackdropDismiss } from "./backdrop-dismiss";
+import { isCoarsePointer } from "./use-viewport";
 import {
 	InteractionLayerOwner, isInteractionElementVisible, useInteractionLayer, useInteractionLayers,
 	type CloseOutcome, type CloseReason, type LayerId, type OpeningLease,
@@ -67,7 +68,9 @@ function OpenHostDialog({
 			return;
 		}
 		const visual = visualRef.current ?? root;
-		const fields = visual.querySelectorAll<HTMLElement>(
+		// Touch: landing in a text field raises the soft keyboard over the
+		// dialog just opened — the heading/root takes focus instead.
+		const fields = isCoarsePointer() ? [] : visual.querySelectorAll<HTMLElement>(
 			"input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='tel'], input[type='password'], input[type='number'], textarea, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']",
 		);
 		for (const field of fields) {

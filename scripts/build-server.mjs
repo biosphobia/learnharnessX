@@ -91,7 +91,9 @@ buildPluginAuthoring({ root: ROOT, standalone: true });
 // generic dist/** earlier broke pi-ai / pi-agent-core's runtime dist/.
 // Never touch ROOT/dist or ROOT/node_modules/electron (the running app
 // and the build runtime); native canvas/resvg packages stay untouched.
-for (const extra of ["plugins", "dist", path.join("node_modules", "electron")]) {
+// android/ (the Android shell project) is swept in the same way; with its
+// build outputs present that is hundreds of megabytes of APKs and runtimes.
+for (const extra of ["plugins", "dist", "android", path.join("node_modules", "electron")]) {
 	const target = path.join(STANDALONE, extra);
 	if (exists(target)) {
 		fs.rmSync(target, { recursive: true, force: true });

@@ -53,3 +53,32 @@ export function zoomedGraphView(
 	const k = zoom / view.zoom;
 	return { zoom, x: focus.x - (focus.x - view.x) * k, y: focus.y - (focus.y - view.y) * k };
 }
+
+/** Two fingers on the viewport (viewport coordinates). */
+export interface Pinch {
+	a: { x: number; y: number };
+	b: { x: number; y: number };
+}
+
+/** The view a pinch has reached, measured from where it STARTED (no drift
+ *  from summing per-move steps): the finger spread scales the zoom, and the
+ *  content under the starting midpoint follows the midpoint, so two fingers
+ *  moving together also pan. Same clamps and fit floor as the wheel. Pure. */
+export function pinchedGraphView(
+	start: Viewport,
+	from: Pinch,
+	to: Pinch,
+	floor: number,
+	box: { w: number; h: number },
+	viewport: { w: number; h: number },
+): Viewport {
+	const span = Math.hypot(from.a.x - from.b.x, from.a.y - from.b.y);
+	if (!span) return start;
+	const spread = Math.hypot(to.a.x - to.b.x, to.a.y - to.b.y);
+	const zoom = Math.min(Math.max(start.zoom * (spread / span), floor), ZOOM_MAX);
+	if (zoom <= floor) return fitGraphView(box, viewport, floor);
+	const k = zoom / start.zoom;
+	const before = { x: (from.a.x + from.b.x) / 2, y: (from.a.y + from.b.y) / 2 };
+	const after = { x: (to.a.x + to.b.x) / 2, y: (to.a.y + to.b.y) / 2 };
+	return { zoom, x: after.x - (before.x - start.x) * k, y: after.y - (before.y - start.y) * k };
+}

@@ -6,6 +6,7 @@ import type { CloseOutcome } from "@/components/interaction-layers";
 import { Button } from "@/components/ui/button";
 import { PromptText } from "./prompt-text";
 import { SettingsSegmentedControl } from "./controls";
+import { isCoarsePointer } from "@/components/use-viewport";
 
 export type PromptSaveOutcome = "saved" | "save-failed" | "activation-failed";
 export type PromptDeleteOutcome = "deleted" | "delete-failed" | "settings-busy";
@@ -99,9 +100,12 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 		}
 	}
 
+	// Touch skips the dialog's first-field focus (no surprise soft keyboard);
+	// Edit/Add override was tapped to type, so the editor still takes it.
 	return <HostDialog open onClose={requestClose} returnFocusFallback={returnFocusFallback} aria-labelledby={titleId} aria-describedby={nameId}
+		initialFocusRef={editing && isCoarsePointer() ? field : undefined}
 		backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80" }}
-		frame={<div aria-busy={busy !== null} data-testid="prompt-segment-dialog" className="settings-dialog-pop mx-4 flex h-[720px] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl" />}>
+		frame={<div aria-busy={busy !== null} data-testid="prompt-segment-dialog" className="settings-dialog-pop mx-4 flex h-[720px] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl max-sm:mx-0 max-sm:h-dvh max-sm:max-h-none max-sm:rounded-none max-sm:border-0" />}>
 		<header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
 			<div className="min-w-0">
 				<h2 id={titleId} className="text-sm font-semibold">{title}</h2>

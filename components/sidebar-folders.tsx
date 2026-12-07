@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { canMoveFolder, type OrganizationAction, type SourceFolder, type SourceOrganization } from "@/src/core";
-import { EditableSourceName, SOURCE_DRAG_TYPE, SourceDragRow } from "@/components/source-folder-tree";
+import { EditableSourceName, moveOrganizationItem, SOURCE_DRAG_TYPE, SourceDragRow, type OrganizationItem } from "@/components/source-folder-tree";
 import { cn } from "@/lib/utils";
 
 /**
@@ -88,8 +88,7 @@ export function useSidebarDrop(organization: SourceOrganization | undefined, cha
 			let item: { kind?: unknown; id?: unknown };
 			try { item = JSON.parse(raw); } catch { return; }
 			if (!item || typeof item !== "object" || (item.kind !== "source" && item.kind !== "folder") || typeof item.id !== "string") return;
-			if (item.kind === "folder" && !canMoveFolder(organization, item.id, parentId)) return;
-			void change({ action: "move", kind: item.kind, id: item.id, parentId }).catch(() => {});
+			moveOrganizationItem(organization, change, { kind: item.kind, id: item.id }, parentId);
 		},
 	} : {};
 	const containerProps = {
@@ -101,7 +100,9 @@ export function useSidebarDrop(organization: SourceOrganization | undefined, cha
 		},
 		onDragEnd() { setDropTarget(undefined); setDragged(undefined); },
 	};
-	return { dropTarget, dropProps, containerProps };
+	/** The drop's own move, for the "Move to…" menus. */
+	const move = (item: OrganizationItem, parentId: string | null) => { if (organization) moveOrganizationItem(organization, change, item, parentId); };
+	return { dropTarget, dropProps, containerProps, move };
 }
 
 export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, onToggle, onContextMenu, onRename, onRenameDone, draggable, compact = false }: {
@@ -124,7 +125,7 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 						onSave={async (name) => { if (name !== folder.name) await onRename(name); onRenameDone(); }} />
 				</div>
 			) : (
-				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
+				<button type="button" data-touch-menu="" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
 					aria-label={`${open ? "Collapse" : "Expand"} folder ${folder.name}`}
 					onClick={onToggle} onContextMenu={onContextMenu}
 					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}

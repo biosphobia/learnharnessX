@@ -44,7 +44,9 @@ fence names. Do not install this build into a Community `plugins/drawing-pad/` f
   panning/release working outside the canvas. Stylus-eraser behavior is unchanged.
   No zoom or Redo.
 - Pen, whole-stroke Eraser, Undo, and Clear reuse the
-  handwriting contribution's pressure-sensitive pen/mouse mechanics. Touch is ignored.
+  handwriting contribution's pressure-sensitive pen/mouse mechanics. Touch is ignored where a mouse or pen is the
+  primary pointer; on touch-first devices (phones, tablets) one finger draws until a pen
+  is first used on that pad, after which touch is ignored again (palm rejection).
   Pen, Eraser, Hand, and Undo are icon-only controls with accessible names and tooltips;
   Clear remains text. Controls form a compact top-left floating cluster, not a reserved
   toolbar row: the canvas fills the surface, and transparent gaps/padding pass pointer

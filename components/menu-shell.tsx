@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
+import { isCoarsePointer, isPhoneLayout } from "./use-viewport";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type CloseOutcome, type CloseReason } from "./interaction-layers";
 
 /**
@@ -69,13 +70,18 @@ export interface MenuPlacement {
  *  filter re-measure honestly) → side, fixed style, cap. Flip rule: stay
  *  on the preferred side unless it cannot show the full content AND the
  *  other side is roomier. The cap always keeps the menu inside its side's
- *  room when there is room; the floor keeps it usable when there isn't. */
+ *  room when there is room; the floor keeps it usable when there isn't.
+ *  `menuWidth` (the measured width; omitted = no horizontal clamp) keeps
+ *  both edges inside the viewport's EDGE margin: a menu wider than the
+ *  room gets a max-width, one that would cross an edge is shifted in. A
+ *  menu that already fits gets exactly the anchored style. */
 export function computeMenuPlacement(
 	rect: { top: number; bottom: number; left: number; right: number },
 	viewport: { width: number; height: number },
 	contentHeight: number,
 	preferredSide: MenuSide,
 	align: MenuAlign,
+	menuWidth?: number,
 ): MenuPlacement {
 	const availDown = viewport.height - EDGE - (rect.bottom + GAP);
 	const availUp = rect.top - GAP - EDGE;
@@ -95,7 +101,56 @@ export function computeMenuPlacement(
 		align === "right" ? { right: viewport.width - rect.right } : { left: rect.left };
 	const vertical: Record<string, number> =
 		side === "down" ? { top: rect.bottom + GAP } : { bottom: viewport.height - rect.top + GAP };
+	if (menuWidth !== undefined && menuWidth > 0) {
+		const room = viewport.width - 2 * EDGE;
+		const width = Math.min(menuWidth, room);
+		// ≥, not >: a menu sitting AT its cap re-measures as exactly the
+		// room, and must keep the cap rather than flap back to natural.
+		if (menuWidth >= room) horizontal.maxWidth = room;
+		// The offset from the aligned viewport edge that keeps both menu
+		// edges inside the margin.
+		const anchored = align === "right" ? viewport.width - rect.right : rect.left;
+		horizontal[align] = Math.max(EDGE, Math.min(anchored, viewport.width - EDGE - width));
+	}
 	return { side, style: { ...horizontal, ...vertical }, maxHeight };
+}
+
+/** Pure: the sideways nudge that brings a rect back inside the viewport's
+ *  EDGE margin — 0 when it already fits; a rect wider than the room pins
+ *  its left edge to the margin. */
+export function viewportNudgeX(rect: { left: number; right: number }, viewportWidth: number): number {
+	if (rect.left < EDGE || rect.right - rect.left >= viewportWidth - 2 * EDGE) return EDGE - rect.left;
+	if (rect.right > viewportWidth - EDGE) return viewportWidth - EDGE - rect.right;
+	return 0;
+}
+
+/** The bespoke absolute popovers (stats summary, coverage ring) keep their
+ *  CSS anchoring; on a phone-width viewport their fixed widths can cross a
+ *  screen edge, so this nudges the open panel back in. Phone layout only —
+ *  wider viewports are never measured or touched. */
+export function usePhonePopoverClamp(ref: RefObject<HTMLElement | null>, open: boolean) {
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!open || !el || !isPhoneLayout()) return;
+		const place = () => {
+			// `transform` composes with the classes' `translate`; clear it
+			// first so the measurement is the un-nudged rect.
+			el.style.transform = "";
+			const dx = viewportNudgeX(el.getBoundingClientRect(), window.innerWidth);
+			if (dx !== 0) el.style.transform = `translateX(${dx}px)`;
+		};
+		place();
+		window.addEventListener("resize", place);
+		return () => {
+			window.removeEventListener("resize", place);
+			el.style.transform = "";
+		};
+	}, [ref, open]);
+}
+
+function sameStyle(a: MenuPlacement["style"], b: MenuPlacement["style"]): boolean {
+	const keys = Object.keys(a);
+	return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
 }
 
 type AnchorRect = { top: number; bottom: number; left: number; right: number };
@@ -179,7 +234,10 @@ export function MenuShell({
 		focusedOnceRef.current = true;
 		const el = menuRef.current;
 		if (!el) return;
-		const input = el.querySelector<HTMLElement>("input, textarea");
+		// Touch: focusing the search would raise the soft keyboard over
+		// the menu just opened — the body takes focus (Escape/Back still
+		// land here); a tap on the search focuses it as usual.
+		const input = isCoarsePointer() ? null : el.querySelector<HTMLElement>("input, textarea");
 		(input ?? el).focus();
 	}, [placed, layer.isTop]);
 
@@ -217,6 +275,8 @@ export function MenuShell({
 		buttons[next]?.focus();
 	};
 
+	const placeRef = useRef<() => void>(() => {});
+
 	// Read through a ref so a fresh callback each render never re-runs placement.
 	const getAnchorRectRef = useRef(getAnchorRect);
 	getAnchorRectRef.current = getAnchorRect;
@@ -235,9 +295,13 @@ export function MenuShell({
 				menuRef.current.scrollHeight,
 				preferredSide,
 				align,
+				// Phone layout only: wider windows keep the anchored placement.
+				isPhoneLayout() ? menuRef.current.offsetWidth : undefined,
 			);
-			setPlaced(p);
+			// Same decision = same object, so the settle pass below ends.
+			setPlaced((prev) => (prev && prev.side === p.side && Object.is(prev.maxHeight, p.maxHeight) && sameStyle(prev.style, p.style) ? prev : p));
 		};
+		placeRef.current = place;
 		place();
 		const rePlace = () => {
 			cancelAnimationFrame(raf);
@@ -251,6 +315,13 @@ export function MenuShell({
 			window.removeEventListener("resize", rePlace);
 		};
 	}, [anchorRef, anchorTestid, preferredSide, align]);
+
+	// A width cap re-wraps the content, so the height the flip decision
+	// measured is stale: place again once the capped layout exists. A menu
+	// that fits re-places to the same decision and stops there.
+	useLayoutEffect(() => {
+		if (placed !== null && isPhoneLayout()) placeRef.current();
+	}, [placed]);
 
 	// First pass: mounted hidden at the viewport's top-left so the layout
 	// effect can measure the real content height before anything is seen.

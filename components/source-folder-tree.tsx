@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from "react";
-import { FolderIcon, FolderOpenIcon, FolderPlusIcon } from "lucide-react";
+import { useCoarsePointer } from "@/components/use-viewport";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode, type RefObject } from "react";
+import { CheckIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { canMoveFolder, folderIsEmpty, fuzzyScore, placementOf, folderEntryCheck, type SourceEntrySelection, type OrganizationAction, type SourceDirectory } from "@/src/core";
+import { canMoveFolder, folderIsEmpty, fuzzyScore, placementOf, folderEntryCheck, type SourceEntrySelection, type OrganizationAction, type SourceDirectory, type SourceOrganization } from "@/src/core";
+import { MenuShell } from "./menu-shell";
+import { useInteractionLayers } from "./interaction-layers";
 import type { ChainSort } from "./chain-table";
 import { chainRow } from "./chain-navigation";
 import { TreeCell, TreeCheckbox, TreeDisclosure, TreeGuide, TreeSeparator, treeBranchLayout, treeRowLayout } from "./tree-presentation";
@@ -13,14 +16,103 @@ export const SOURCE_DRAG_TYPE = "application/x-learnharness-source";
 const DRAG_TYPE = SOURCE_DRAG_TYPE;
 const RowEditing = createContext<((editing: boolean) => void) | null>(null);
 
+export type OrganizationItem = { kind: "source" | "folder"; id: string };
+
+/** The one move path: a drop and a "Move to…" pick both end here. */
+export function moveOrganizationItem(organization: SourceOrganization, change: (action: OrganizationAction) => Promise<unknown>, item: OrganizationItem, parentId: string | null): void {
+	if (item.kind === "folder" && !canMoveFolder(organization, item.id, parentId)) return;
+	void change({ action: "move", kind: item.kind, id: item.id, parentId }).catch(() => {});
+}
+
+export const ROW_MENU_CLASS = "flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl";
+/** Touch rows are taller: a 28px row is too small a target for a finger. */
+export const ROW_MENU_ITEM_CLASS = "flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent pointer-coarse:py-2.5";
+
+/** The row menus' dismissal contract: a pointer press outside any menu closes. */
+function useOutsidePointerClose(testid: string, onClose: () => void) {
+	const interactions = useInteractionLayers();
+	const close = useRef(onClose);
+	close.current = onClose;
+	useEffect(() => {
+		const onPointerDown = (event: PointerEvent) => {
+			if (!interactions.isElementEligible(document.querySelector<HTMLElement>(`[data-testid="${testid}"]`))) return;
+			if (event.target instanceof Element && event.target.closest("[data-lh-menu]")) return;
+			close.current();
+		};
+		document.addEventListener("pointerdown", onPointerDown);
+		return () => document.removeEventListener("pointerdown", onPointerDown);
+	}, [interactions, testid]);
+}
+
+/** Where an entry can go: outside all folders, or any folder. A folder's own
+ * subtree is left out; the entry's current place is shown but not offered. */
+export function MoveDestinationList({ organization, item, onMove }: {
+	organization: SourceOrganization; item: OrganizationItem; onMove: (parentId: string | null) => void;
+}) {
+	const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+	const current = item.kind === "folder"
+		? organization.folders.find((f) => f.id === item.id)?.parentId ?? null
+		: placementOf(organization, item.id)?.folderId ?? null;
+	const destination = (id: string | null, name: string, depth: number) => (
+		<button type="button" data-testid={`move-destination-${id ?? "root"}`} disabled={id === current} aria-current={id === current || undefined}
+			onClick={() => onMove(id)} className={cn(ROW_MENU_ITEM_CLASS, "w-full shrink-0 gap-1.5 disabled:text-muted-foreground disabled:hover:bg-transparent")}
+			style={{ paddingLeft: 10 + depth * 14 }}>
+			{id !== null && <FolderIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+			<span className="min-w-0 flex-1 truncate">{name}</span>
+			{id === current && <CheckIcon aria-label="Current location" className="size-3.5 shrink-0" />}
+		</button>
+	);
+	const level = (parentId: string | null, depth: number): ReactNode => organization.folders
+		.filter((f) => f.parentId === parentId && (item.kind !== "folder" || canMoveFolder(organization, item.id, f.id)))
+		.sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id))
+		.map((folder) => <Fragment key={folder.id}>{destination(folder.id, folder.name, depth)}{level(folder.id, depth + 1)}</Fragment>);
+	return <>
+		<div className="px-2.5 pb-1 pt-0.5 text-[11px] uppercase tracking-wider text-muted-foreground/70">Move to</div>
+		{destination(null, item.kind === "folder" ? "Top level" : "No folder", 0)}
+		{level(null, 0)}
+	</>;
+}
+
+/** The destination picker behind every "Move to…" item: the touch and
+ * keyboard alternative to dragging a row onto a folder. */
+export function MoveToMenu({ anchorRef, getAnchorRect, organization, item, onMove, onClose }: {
+	anchorRef: RefObject<HTMLElement | null>;
+	getAnchorRect?: () => { top: number; bottom: number; left: number; right: number } | null;
+	organization: SourceOrganization; item: OrganizationItem;
+	onMove: (item: OrganizationItem, parentId: string | null) => void; onClose: () => void;
+}) {
+	useOutsidePointerClose("move-to-menu", onClose);
+	return <MenuShell anchorRef={anchorRef} getAnchorRect={getAnchorRect} testid="move-to-menu" preferredSide="down" align={getAnchorRect ? "left" : "right"}
+		menuClass={ROW_MENU_CLASS} onClose={() => { onClose(); return "closed"; }}>
+		<MoveDestinationList organization={organization} item={item} onMove={(parentId) => { onClose(); onMove(item, parentId); }} />
+	</MenuShell>;
+}
+
+/** Chains rows have no menu of their own; inside a SourceFolderTree a
+ * draggable row opens this one, which offers the move a finger cannot drag. */
+const RowMenu = createContext<((row: HTMLElement, point: { x: number; y: number }, item: OrganizationItem) => void) | null>(null);
+
 /** Keep the existing row as the drag surface, not the editor. A transient,
  * fixed-position preview carries only the icon/name, never the row's columns. */
 export function SourceDragRow({ kind, id, name, enabled, children, ...props }: HTMLAttributes<HTMLDivElement> & {
 	kind: "source" | "folder"; id: string; name: string; enabled: boolean; children: ReactNode;
 }) {
 	const [editing, setEditing] = useState(false);
+	const openMenu = useContext(RowMenu);
+	const menu = enabled && openMenu !== null;
+	// A long press on a draggable element starts a native drag on touch
+	// browsers, which would pre-empt the long-press menu. "Move to…" is the
+	// touch way to move a row, so fingers do not drag.
+	const coarse = useCoarsePointer();
 	return <RowEditing.Provider value={setEditing}>
-		<div {...props} data-source-drag-row={id} draggable={enabled && !editing}
+		<div {...props} data-source-drag-row={id} draggable={enabled && !editing && !coarse} data-touch-menu={menu ? "" : undefined}
+			onContextMenu={(event) => {
+				props.onContextMenu?.(event);
+				// Text fields keep the native menu (paste, spelling).
+				if (!menu || event.defaultPrevented || (event.target as Element).closest('input:not([type="checkbox"]),textarea,[contenteditable="true"]')) return;
+				event.preventDefault();
+				openMenu(event.currentTarget, { x: event.clientX, y: event.clientY }, { kind, id });
+			}}
 			onDragStart={(event) => {
 				if (!enabled || editing || (event.target as Element).closest('input:not([type="checkbox"]),textarea,[contenteditable="true"]')) { event.preventDefault(); return; }
 				event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind, id }));
@@ -116,6 +208,8 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 	const [creatingIn, setCreatingIn] = useState<string | null>(null);
 	const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
 	const [draggedItem, setDraggedItem] = useState<{ kind: "source" | "folder"; id: string }>();
+	const [rowMenu, setRowMenu] = useState<{ item: OrganizationItem; point: { x: number; y: number }; picking: boolean } | null>(null);
+	const menuRow = useRef<HTMLElement | null>(null);
 	if (!directory) return <>{groups.map((g) => renderSource(g, 0))}</>;
 	const state = directory.organization;
 	const ids = new Set(directory.sources.map((s) => s.id));
@@ -158,10 +252,17 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 			try { item = JSON.parse(raw); } catch { return; }
 			if (!item || typeof item !== "object") return;
 			if ((item.kind !== "source" && item.kind !== "folder") || typeof item.id !== "string") return;
-			if (item.kind === "folder" && !canMoveFolder(state, item.id, parentId)) return;
-			void onAction({ action: "move", kind: item.kind, id: item.id, parentId }).catch(() => {});
+			moveOrganizationItem(state, onAction, { kind: item.kind, id: item.id }, parentId);
 		},
 	} : {};
+	// The menu opens at the pointer, pulled in so its 13rem never leaves a
+	// phone-width viewport.
+	const menuAnchorRect = () => {
+		if (!rowMenu) return null;
+		const width = 13 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const left = Math.max(8, Math.min(rowMenu.point.x, window.innerWidth - width - 8));
+		return { top: rowMenu.point.y, bottom: rowMenu.point.y, left, right: left };
+	};
 	const renderLevel = (parentId: string | null, depth: number): ReactNode => {
 		const items = [
 			...groups.filter((g) => parentOf(g) === parentId).map((g) => ({ kind: "source" as const, source: g, id: g.key, name: g.label ?? "\uffff", count: g.nodeIds.length, date: g.newestCreatedAt })),
@@ -228,7 +329,8 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 			</div>;
 		});
 	};
-	return <div className="flex flex-1 flex-col" onDragStart={(event) => {
+	return <RowMenu.Provider value={onAction ? (row, point, item) => { menuRow.current = row; setRowMenu({ item, point, picking: false }); } : null}>
+	<div className="flex flex-1 flex-col" onDragStart={(event) => {
 		try {
 			const item = JSON.parse(event.dataTransfer.getData(DRAG_TYPE));
 			if (item && (item.kind === "source" || item.kind === "folder") && typeof item.id === "string") setDraggedItem(item);
@@ -237,5 +339,21 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 		<div>{renderLevel(null, 0)}</div>
 		{onAction && <div data-testid="source-root-drop" aria-label="Move outside folders" data-drop-active={dropTarget === null}
 			className={`min-h-16 flex-1 transition-colors ${dropTarget === null ? "bg-accent/30" : ""}`} {...dropProps(null)} />}
-	</div>;
+	</div>
+	{rowMenu && onAction && (rowMenu.picking
+		? <MoveToMenu anchorRef={menuRow} getAnchorRect={menuAnchorRect} organization={state} item={rowMenu.item} onClose={() => setRowMenu(null)}
+			onMove={(item, parentId) => moveOrganizationItem(state, onAction, item, parentId)} />
+		: <SourceRowMenu anchorRef={menuRow} getAnchorRect={menuAnchorRect} onClose={() => setRowMenu(null)} onMoveTo={() => setRowMenu({ ...rowMenu, picking: true })} />)}
+	</RowMenu.Provider>;
+}
+
+function SourceRowMenu({ anchorRef, getAnchorRect, onMoveTo, onClose }: {
+	anchorRef: RefObject<HTMLElement | null>; getAnchorRect: () => { top: number; bottom: number; left: number; right: number } | null;
+	onMoveTo: () => void; onClose: () => void;
+}) {
+	useOutsidePointerClose("source-row-menu", onClose);
+	return <MenuShell anchorRef={anchorRef} getAnchorRect={getAnchorRect} testid="source-row-menu" preferredSide="down" align="left"
+		menuClass={ROW_MENU_CLASS} onClose={() => { onClose(); return "closed"; }}>
+		<button type="button" data-testid="source-row-move" onClick={onMoveTo} className={ROW_MENU_ITEM_CLASS}>Move to…</button>
+	</MenuShell>;
 }

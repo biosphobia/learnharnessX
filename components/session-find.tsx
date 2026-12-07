@@ -9,6 +9,7 @@ import {
 import { scrollSessionTarget, type SessionScrollContext } from "@/components/session-navigation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { hasLegacyInteractionForeground, isInteractionScopeEligible } from "./plugin-input-focus";
+import { registerBackHandler } from "./host-back";
 
 export const SESSION_FIND_HIGHLIGHT = "lh-session-find";
 export const SESSION_FIND_ACTIVE_HIGHLIGHT = "lh-session-find-active";
@@ -89,6 +90,12 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 		window.addEventListener(kbdEventForAction("find"), onFind);
 		return () => window.removeEventListener(kbdEventForAction("find"), onFind);
 	}, [open, controller, scopeRef]);
+
+	// The Android Back button closes the bar (there is no Escape key).
+	useEffect(() => {
+		if (!open) return;
+		return registerBackHandler(() => { close(); return true; });
+	}, [open, close]);
 
 	useEffect(() => {
 		if (!open || !isInteractionScopeEligible(scopeRef.current, controller)) return;

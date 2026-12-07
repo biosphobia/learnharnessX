@@ -6,6 +6,12 @@
  * settled. Keyboard selection reports on selectionchange. Escape, blur,
  * resize, a new press and scrolling dismiss; with restoreAfterScroll the
  * toolbar comes back once scrolling settles.
+ *
+ * Touch has no mouse release to wait for: a long-press and the native
+ * selection handles only move the selection. After a finger press the
+ * toolbar follows selectionchange instead, once the selection has stopped
+ * changing for TOUCH_SETTLE_MS with no finger down, and sits below the
+ * selection (Android's own copy bar takes the space above).
  */
 
 export type SelectionActionPoint = { x: number; y: number };
@@ -15,14 +21,22 @@ export type SelectionDismissReason = "interaction" | "cancel";
 const EDGE = 8;
 const MULTI_CLICK_SETTLE_MS = 500;
 const SCROLL_SETTLE_MS = 150;
+export const TOUCH_SETTLE_MS = 300;
+/** Room for the native selection handles that hang under the text. */
+const TOUCH_HANDLE_CLEARANCE = 28;
 
-export function resolveSelectionActionPosition({ bounds, selectionRect, pointer, viewport }: {
+export function resolveSelectionActionPosition({ bounds, selectionRect, pointer, viewport, touch = false }: {
 	bounds: RectLike;
 	selectionRect: RectLike | null;
 	pointer: SelectionActionPoint | null;
 	viewport: { width: number; height: number };
+	/** A finger made the selection: start under the last line's left end,
+	 *  below the handles, never at the (lifted) finger. */
+	touch?: boolean;
 }): SelectionActionPoint {
-	const preferred = pointer
+	const preferred = touch && selectionRect
+		? { x: selectionRect.left, y: selectionRect.bottom + TOUCH_HANDLE_CLEARANCE }
+		: pointer
 		?? (selectionRect ? { x: selectionRect.right, y: selectionRect.bottom + 4 } : { x: bounds.right - 140, y: bounds.top + 12 });
 	const minX = Math.max(bounds.left, 0) + EDGE;
 	const maxX = Math.min(bounds.right, viewport.width) - EDGE;
@@ -49,13 +63,15 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 	element: HTMLElement;
 	getActionElement: () => HTMLElement | null;
 	restoreAfterScroll: boolean;
-	onSelection: (pointer: SelectionActionPoint | null) => void;
+	onSelection: (pointer: SelectionActionPoint | null, touch: boolean) => void;
 	onDismiss: (reason: SelectionDismissReason) => void;
 }): { selectionChanged: () => void; cancel: () => void; dispose: () => void } {
 	const view = element.ownerDocument.defaultView!;
 	const document = element.ownerDocument;
 	let pointerDown = false;
 	let gesture = false;
+	// The last press was a finger: selectionchange drives the toolbar.
+	let touch = false;
 	let shown = false;
 	let timer: number | undefined;
 	let frame: number | undefined;
@@ -73,7 +89,7 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 			frame = view.requestAnimationFrame(() => {
 				frame = undefined;
 				shown = true;
-				onSelection(pointer);
+				onSelection(pointer, touch);
 			});
 		}, delay);
 	};
@@ -91,8 +107,9 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 		if (onAction(event.target)) { clearPending(); return; }
 		if (shown || timer !== undefined) dismiss("interaction");
 		pointerDown = true;
+		touch = event.pointerType === "touch";
 		const target = event.target as Element | null;
-		gesture = event.button === 0 && !event.defaultPrevented && element.contains(target) && !target?.closest("button, [role=button]");
+		gesture = !touch && event.button === 0 && !event.defaultPrevented && element.contains(target) && !target?.closest("button, [role=button]");
 	};
 	const mouseUp = (event: MouseEvent) => {
 		pointerDown = false;
@@ -103,8 +120,18 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 	const keyDown = (event: KeyboardEvent) => {
 		if (event.key === "Escape") { if (shown || timer !== undefined) dismiss("cancel"); return; }
 		pointerDown = false;
+		touch = false;
 	};
 	const cancel = () => { if (shown || timer !== undefined) dismiss("cancel"); };
+	// A finger lifting (or the browser taking the touch over for its own
+	// selection/scroll gesture) ends the press; no mouseup is promised.
+	const touchEnd = () => {
+		pointerDown = false;
+		const selection = document.getSelection?.();
+		if (selection && !selection.isCollapsed) schedule(TOUCH_SETTLE_MS, null);
+	};
+	const pointerUpCapture = (event: PointerEvent) => { if (event.pointerType === "touch" && !onAction(event.target)) touchEnd(); };
+	const pointerCancel = (event: PointerEvent) => { if (event.pointerType === "touch") touchEnd(); else cancel(); };
 	const contextMenu = () => dismiss("interaction");
 	const focusIn = (event: FocusEvent) => { if (shown && !onAction(event.target)) dismiss("interaction"); };
 	const scroll = () => {
@@ -117,18 +144,25 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 	};
 
 	document.addEventListener("pointerdown", pointerDownCapture, true);
+	document.addEventListener("pointerup", pointerUpCapture, true);
 	document.addEventListener("mouseup", mouseUp, true);
 	document.addEventListener("keydown", keyDown, true);
 	document.addEventListener("focusin", focusIn, true);
 	element.addEventListener("contextmenu", contextMenu);
 	element.addEventListener("scroll", scroll, true);
-	view.addEventListener("pointercancel", cancel);
+	view.addEventListener("pointercancel", pointerCancel);
 	view.addEventListener("blur", cancel);
 	view.addEventListener("resize", cancel);
 
 	return {
 		selectionChanged() {
 			if (pointerDown) { if (shown) dismiss("cancel"); return; }
+			if (touch) {
+				// Each change restarts the wait: a dragged handle keeps moving.
+				if (shown) dismiss("cancel");
+				schedule(TOUCH_SETTLE_MS, null);
+				return;
+			}
 			if (timer === undefined && frame === undefined) schedule(0, null);
 		},
 		cancel() { clearPending(); shown = false; },
@@ -136,12 +170,13 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 			clearPending();
 			if (scrollTimer !== undefined) view.clearTimeout(scrollTimer);
 			document.removeEventListener("pointerdown", pointerDownCapture, true);
+			document.removeEventListener("pointerup", pointerUpCapture, true);
 			document.removeEventListener("mouseup", mouseUp, true);
 			document.removeEventListener("keydown", keyDown, true);
 			document.removeEventListener("focusin", focusIn, true);
 			element.removeEventListener("contextmenu", contextMenu);
 			element.removeEventListener("scroll", scroll, true);
-			view.removeEventListener("pointercancel", cancel);
+			view.removeEventListener("pointercancel", pointerCancel);
 			view.removeEventListener("blur", cancel);
 			view.removeEventListener("resize", cancel);
 		},
