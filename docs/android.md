@@ -101,7 +101,7 @@ The same build runs locally with the four `LH_ANDROID_KEYSTORE`, `LH_ANDROID_KEY
 
 To exercise the updater without publishing, build a debug APK with `LH_ANDROID_UPDATE_FEED` set to a feed URL of your own (the GitHub "list releases" JSON shape; plain HTTP is accepted for `127.0.0.1` only) and sign the test manifest with the debug keystore.
 
-The x86_64 build exists for emulator testing. The PDF canvas and SVG renderer publish no Android x86_64 binaries, so PDF page rendering and visual checks fail there; everything else runs.
+The x86_64 build exists for emulator testing. Use an emulator with hardware acceleration: without it the first page render takes many minutes and Android System WebView's renderer crashes on any page, so only the shell, server start and updater can be exercised. The PDF canvas and SVG renderer publish no Android x86_64 binaries, so PDF page rendering and visual checks fail there; everything else runs.
 
 ## How it is put together
 

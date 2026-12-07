@@ -162,16 +162,17 @@ object Updater {
 			if (staleApk) state.remove("apk")
 			writeState(context, state)
 		}
+		// What was staged is now what runs: nothing is waiting any more.
+		if (snapshot.status == "downloaded" && state.optJSONObject("pending") == null && state.optJSONObject("apk") == null) {
+			snapshot = Snapshot("up-to-date", null, snapshot.revision + 1)
+			for (listener in listeners) listener.onUpdate(snapshot)
+		}
 		// A check in flight owns files no record names yet; the next start cleans up.
 		if (checking.get()) return
 		val keep = setOf(content.stamp, state.optJSONObject("pending")?.optString("stamp"))
 		serverRoot(context).listFiles()?.filter { it.name !in keep }?.forEach { it.deleteRecursively() }
 		val stagedApk = state.optJSONObject("apk")?.optString("file")
 		downloads(context).listFiles()?.filter { it.name != stagedApk }?.forEach { it.delete() }
-		if (snapshot.status == "downloaded" && state.optJSONObject("pending") == null && state.optJSONObject("apk") == null) {
-			synchronized(this) { snapshot = Snapshot("up-to-date", null, snapshot.revision + 1) }
-			for (listener in listeners) listener.onUpdate(snapshot)
-		}
 	}
 
 	/** The chosen payload did not start. Returns true when a different one
