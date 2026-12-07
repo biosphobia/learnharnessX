@@ -145,6 +145,8 @@ object ServerRuntime {
 			val node = File(nativeDir, "libnode.so")
 			if (!node.canExecute()) throw IllegalStateException("The bundled Node runtime is missing from ${nativeDir.path}.")
 
+			val certificates = writeTrustedCertificates(context)
+
 			val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
 			val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 			val bridge = HostBridgeServer(context).also { it.start() }
@@ -166,6 +168,14 @@ object ServerRuntime {
 				put("LH_HOST_API_SECRET", secret)
 				put("LH_HOST_BRIDGE_URL", bridge.url)
 				put("LH_HOST_BRIDGE_SECRET", bridge.secret)
+				// The bundled Node looks for root certificates under a Termux
+				// path that does not exist here, so every HTTPS request would
+				// fail. Both names are set: OpenSSL's default store reads the
+				// first, Node adds the second to whatever store it uses.
+				if (certificates != null) {
+					put("SSL_CERT_FILE", certificates.path)
+					put("NODE_EXTRA_CA_CERTS", certificates.path)
+				}
 				put("NEXT_TELEMETRY_DISABLED", "1")
 				// Android has no /etc/localtime; without TZ, Node reports UTC.
 				put("TZ", java.util.TimeZone.getDefault().id)
@@ -209,6 +219,33 @@ object ServerRuntime {
 			if (!stopped && Updater.contentFailed(context, content)) return launch(context)
 			if (!stopped) publish(State.Failed(error.message ?: error.javaClass.simpleName))
 		}
+	}
+
+	/** Writes the device's system root certificates as one PEM file for the
+	 * server. Rewritten at every start so it follows system updates; the
+	 * certificates a user installed by hand are left out, as they are for
+	 * any app's own connections. */
+	private fun writeTrustedCertificates(context: Context): File? = try {
+		val store = java.security.KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+		val encoder = java.util.Base64.getMimeEncoder(64, "\n".toByteArray())
+		val pem = StringBuilder()
+		var count = 0
+		for (alias in store.aliases()) {
+			if (!alias.startsWith("system:")) continue
+			val certificate = store.getCertificate(alias) ?: continue
+			pem.append("-----BEGIN CERTIFICATE-----\n").append(encoder.encodeToString(certificate.encoded)).append("\n-----END CERTIFICATE-----\n")
+			count++
+		}
+		check(count > 0) { "the system certificate store is empty" }
+		val file = File(context.filesDir, "ca-certificates.pem")
+		val temporary = File(context.filesDir, "ca-certificates.pem.tmp")
+		temporary.writeText(pem.toString())
+		check(temporary.renameTo(file)) { "could not store the certificate file" }
+		log(context, "trusted root certificates: $count")
+		file
+	} catch (error: Throwable) {
+		log(context, "could not prepare root certificates: ${error.message ?: error.javaClass.simpleName}")
+		null
 	}
 
 	/** A server left behind by a killed app process still holds the data
