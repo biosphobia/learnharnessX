@@ -30,9 +30,10 @@ export {
 export { promptOverrides } from "../store/prompt-overrides.ts";
 export { themeStore } from "../store/themes.ts";
 export { readThemeBoot, type ThemeBoot } from "./theme-boot.ts";
-// Hosted mode (docs/hosting.md): owner sign-in.
+// Hosted mode (docs/hosting.md): owner sign-in and browser uploads.
 export { hostedMode } from "./hosted-access.ts";
 export { signInPageResponse, signInResponse, signOutResponse } from "./hosted-auth-http.ts";
+export { attachmentUploadResponse } from "./attachment-uploads.ts";
 export { isValidSegmentPath } from "../core/prompt-segments.ts";
 // The canonical segment discovery/resolution lives in the agent layer
 // (composition is an agent concern); the barrel re-exports it for the
