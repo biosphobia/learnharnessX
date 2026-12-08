@@ -142,7 +142,7 @@ function start(): SyncRuntime {
 	return { hub: null, device, kick };
 }
 
-/** The process's sync runtime, started on first use (instrumentation.ts calls this at server start). */
+/** The process's sync runtime, started on first use (sync/start.ts calls this when the first API route loads). */
 export function syncRuntime(): SyncRuntime {
 	const g = globalThis as typeof globalThis & SyncGlobal;
 	return (g.__lhSync ??= start());
