@@ -2,9 +2,9 @@
   "apiVersion": 1,
   "id": "drawing-pad",
   "name": "Drawing Pad",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "0.4.1",
-  "description": "Draw over read-only question references and send your working with learner submissions.",
+  "description": "A handwriting board beside each session. Attach what you wrote to an answer when you choose.",
   "main": "main.js",
   "backend": "backend.cjs",
   "styles": "styles.css"

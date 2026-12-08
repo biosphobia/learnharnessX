@@ -9,6 +9,8 @@ import { registerJobAbort, unregisterJobAbort } from "../agent/subagents/aborts.
 import { createPluginAgentRecordStore } from "../store/plugin-agent-records.ts";
 import { createPluginTaskRecordStore, readPluginTaskRecord, recoverPluginTaskRecords } from "../store/plugin-task-records.ts";
 import corePluginIds from "../../core-plugins.json";
+import { CORE_PLUGINS_ENABLED_BY_DEFAULT, CORE_PLUGINS_UNAVAILABLE_ON_ANDROID } from "../core/core-plugin-policy.ts";
+import { androidHostMode } from "./desktop-access.ts";
 import { assertGraphFormat } from "../store/graph-format.ts";
 import { createPluginLearningData } from "./plugin-learning.ts";
 import { createPluginInference } from "./plugin-inference.ts";
@@ -30,6 +32,8 @@ const core = {
 	directory: path.join(/* turbopackIgnore: true */ PATHS.root, "core-plugins"),
 	dataDirectory: path.join(/* turbopackIgnore: true */ PATHS.data, "core-plugin-data"),
 	ids: corePluginIds,
+	defaultEnabled: CORE_PLUGINS_ENABLED_BY_DEFAULT,
+	unavailable: androidHostMode() ? CORE_PLUGINS_UNAVAILABLE_ON_ANDROID : [],
 };
 const coreData = { directory: core.dataDirectory, ids: core.ids };
 type Host = ReturnType<typeof createPluginHost>;

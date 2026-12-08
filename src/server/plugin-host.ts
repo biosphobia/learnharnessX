@@ -39,7 +39,13 @@ export function isPluginHostError(error: unknown): error is { status: number; me
 export interface PluginHostDependencies {
 	directory: string;
 	/** App-owned flat built packages and a separate writable data root. */
-	core?: { directory: string; dataDirectory: string; ids: readonly string[] };
+	core?: {
+		directory: string; dataDirectory: string; ids: readonly string[];
+		/** Enabled while plugins-state.json holds no explicit choice for the ID. */
+		defaultEnabled?: readonly string[];
+		/** Reserved IDs this host does not offer: never listed, loaded or enabled. */
+		unavailable?: readonly string[];
+	};
 	appVersion: string;
 	createServices(info: { manifest: PluginManifest; directory: string; dataDirectory: string; signal: AbortSignal; cleanup: (fn: PluginCleanup) => void }): {
 		learning: PluginLearningData; inference: PluginInference; agents: PluginAgentService; workers: PluginWorkerService;
@@ -201,6 +207,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 	const stateFile = path.resolve(/* turbopackIgnore: true */ directory, "..", "plugins-state.json");
 	const core = deps.core ? { ...deps.core, ids: Object.freeze([...deps.core.ids]) } : undefined;
 	const coreIds = new Set(core?.ids ?? []);
+	const coreDefaults = new Set(core?.defaultEnabled ?? []), coreUnavailable = new Set(core?.unavailable ?? []);
 	if (core && (coreIds.size !== core.ids.length || core.ids.some(id => typeof id !== "string" || !PLUGIN_ID_PATTERN.test(id)))) throw new Error("Invalid core plugin catalog");
 	if (core) {
 		const code = path.resolve(/* turbopackIgnore: true */ core.directory);
@@ -478,7 +485,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			return stat.isDirectory() || stat.isSymbolicLink();
 		});
 		conflicts = communityIds.filter(id => coreIds.has(id)).sort().map(id => ({ id, error: `Community package ${id} was skipped: this ID is reserved for a Core plugin. Its files were not changed.` }));
-		const ids = new Set([...communityIds.filter(id => !coreIds.has(id) && !retainedCatalogRoot(id, state)), ...coreIds, ...Object.keys(installationErrors).filter(id => !id.startsWith(COMMUNITY_STAGE_PREFIX))]);
+		const ids = new Set([...communityIds.filter(id => !coreIds.has(id) && !retainedCatalogRoot(id, state)), ...[...coreIds].filter(id => !coreUnavailable.has(id)), ...Object.keys(installationErrors).filter(id => !coreUnavailable.has(id)).filter(id => !id.startsWith(COMMUNITY_STAGE_PREFIX))]);
 		for (const id of [...ids].sort()) {
 			const origin = coreIds.has(id) ? "core" : "community";
 			const root = path.join(/* turbopackIgnore: true */ origin === "core" ? core!.directory : directory, id);
@@ -507,7 +514,8 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			}
 			const install = state.catalog[id];
 			if (origin === "community" && candidate.info.revision && install?.revision === candidate.info.revision) candidate.info.repository = install.repository;
-			candidate.info.enabled = state.enabled[id] === true && (origin === "core" || communityEnabled);
+			// A Core default applies only while the learner has made no choice.
+			candidate.info.enabled = (state.enabled[id] ?? (origin === "core" && coreDefaults.has(id))) === true && (origin === "core" || communityEnabled);
 			if (origin === "community" && retiredCatalogIds.has(id)) {
 				requireCatalogRestart(candidate, "Restart required before enabling this reinstalled version");
 				candidate.info.enabled = false;

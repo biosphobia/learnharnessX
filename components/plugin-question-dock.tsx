@@ -8,6 +8,7 @@ import type { QuestionRendererRegistration } from "./plugin-manager";
 import { usePlugins } from "./plugins";
 import { QuestionDockBar } from "./question-dock";
 import { PathInput } from "./path-input";
+import { SubmissionAttachments } from "./submission-attachments";
 import { finishDictation, joinDictation, usePluginQuestionDictationTarget } from "./dictation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -153,6 +154,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 				{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
 				{unavailable && <p role="status" className="text-sm text-muted-foreground">Question unavailable</p>}
 				<div ref={editor} className={unavailable || failed ? "hidden" : "min-w-0"} />
+				{!unavailable && !failed && <SubmissionAttachments resolve={targets => targets.pluginQuestion} channel="answer" className="justify-end" />}
 			</div>
 			{/* Plugin DOM is intentionally outside the footer's native form. */}
 			<form onSubmit={event => { event.preventDefault(); void submit(); }} className="border-t border-border/60 p-1.5">
@@ -169,6 +171,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>
 						{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
+						{snapshot.showThinking && <SubmissionAttachments resolve={targets => targets.pluginQuestion} channel="thinking" className="ml-auto justify-end [&+*]:!ml-0" />}
 						<Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>
 					</div>
 				</div>

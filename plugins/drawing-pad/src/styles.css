@@ -1,37 +1,48 @@
 .drawing-pad-root {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0; display: flex; flex-direction: column;
   overflow: hidden; background: var(--background); color: var(--foreground);
 }
+/* The host's full-page and close buttons sit over the top right corner. */
 .drawing-pad-tools {
-  position: absolute; top: 0; left: 0; z-index: 1;
-  display: flex; width: max-content; max-width: calc(100% - 52px); gap: 6px; align-items: center;
-  min-height: 48px; padding: 8px 12px; overflow-x: auto; pointer-events: none;
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  min-height: 44px; padding: 6px 76px 6px 8px; border-bottom: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
 }
-.drawing-pad-tools > span { flex: 0 0 auto; pointer-events: auto; }
-/* Keep the opacity of each edit button that was enabled before the gesture. */
-.drawing-pad-tools[data-undo-gesture-lock] > [data-tool="Undo"] button:disabled,
-.drawing-pad-tools[data-clear-gesture-lock] > [data-tool="Clear"] button:disabled { opacity: 1; }
-.drawing-pad-viewport { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; }
-.drawing-pad-paper { position: absolute; inset: 0; overflow: hidden; }
-.drawing-pad-background { position: absolute; max-width: none; max-height: none; pointer-events: none; user-select: none; }
-.drawing-pad-background[hidden] { display: none; }
-.drawing-pad-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: default; }
-.drawing-pad-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; font-size: 13px; }
-.drawing-pad-status[hidden], .drawing-pad-paper[hidden] { display: none; }
-/* Native dock: 46rem column - 2rem outer padding - 2px shell borders
-   - 2rem question padding. Match its normal content width, never the window. */
-.drawing-pad-reference { position: absolute; left: -100000px; top: 0; width: calc(42rem - 2px); box-sizing: border-box; color: inherit; }
-/* Offscreen, content-visibility:auto never renders and collapses to its intrinsic placeholder size. */
-.drawing-pad-reference * { content-visibility: visible !important; }
-.drawing-pad-reference-label { margin-bottom: 4px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .025em; color: var(--muted-foreground); }
-.drawing-pad-reference-question { margin-bottom: 12px; font-weight: 500; }
-.drawing-pad-reference-context { margin-bottom: 12px; font-size: 13px; color: var(--muted-foreground); }
-.drawing-pad-reference-option { display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; padding: 8px 12px; font-size: 13px; }
-.drawing-pad-reference-mark { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--muted-foreground); border-radius: 50%; box-sizing: border-box; }
-.drawing-pad-reference-mark[data-multiple="true"] { border-radius: 2px; }
-/* The snapshot keeps each box's measured width but lays the text out again at zoom 1, where
-   a line can come out a fraction of a pixel wider than on a scaled display. A label body
-   shrink-wrapped to its text then wraps its last word below the box; filling the row leaves room. */
-.drawing-pad-reference-option-body { flex-grow: 1; }
-.drawing-pad-reference-description { font-size: 11px; color: var(--muted-foreground); }
-.drawing-pad-reference-extra { border-style: dashed; color: var(--muted-foreground); }
+.drawing-pad-group { display: flex; align-items: center; gap: 2px; }
+.drawing-pad-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--muted-foreground); cursor: pointer;
+}
+.drawing-pad-button svg { width: 16px; height: 16px; }
+.drawing-pad-button:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.drawing-pad-button:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 1px; }
+.drawing-pad-button[aria-pressed="true"] { border-color: var(--border); background: var(--accent); color: var(--foreground); }
+.drawing-pad-button:disabled { opacity: .4; cursor: default; }
+.drawing-pad-swatch { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
+.drawing-pad-dot { border-radius: 50%; background: currentColor; }
+.drawing-pad-stage { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+/* touch-action: none belongs to the drawing surface only. The session beside the
+   board, and the toolbar above it, keep the browser's own scrolling and zoom. */
+.drawing-pad-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  outline: none; cursor: crosshair;
+}
+.drawing-pad-canvas[data-selecting-area] { cursor: cell; }
+.drawing-pad-status {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 24px; font-size: 13px; text-align: center; background: var(--background); color: var(--muted-foreground);
+}
+.drawing-pad-area-hint {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card, var(--background)); color: var(--foreground); font-size: 13px; box-shadow: 0 4px 16px rgb(0 0 0 / .18);
+}
+.drawing-pad-area-hint button {
+  padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.drawing-pad-status[hidden], .drawing-pad-area-hint[hidden] { display: none; }

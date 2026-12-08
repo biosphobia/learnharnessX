@@ -11,6 +11,9 @@
 - [PluginBuiltinSubmissionAnswer](#pluginbuiltinsubmissionanswer)
 - [PluginProblemSubmissionImages](#pluginproblemsubmissionimages)
 - [PluginSubmission](#pluginsubmission)
+- [PluginSubmissionAttachment](#pluginsubmissionattachment)
+- [PluginSubmissionAttachmentOption](#pluginsubmissionattachmentoption)
+- [PluginSubmissionAttachmentState](#pluginsubmissionattachmentstate)
 - [PluginSubmissionChannel](#pluginsubmissionchannel)
 - [PluginSubmissionContent](#pluginsubmissioncontent)
 - [PluginSubmissionContext](#pluginsubmissioncontext)
@@ -286,6 +289,201 @@ readonly submissionImages: readonly Readonly<ImageContent>[];
 
 ```ts
 readonly answerImages: readonly Readonly<ImageContent>[];
+```
+
+## PluginSubmissionAttachment
+
+Public SDK type, exported as `PluginSubmissionAttachment`. Import with `import type`; the SDK has no runtime exports.
+
+A host-rendered attach control beside each free-text learner field. The plugin
+owns what is attached and adds it in its submission interceptor; the host only
+draws the button, menu and thumbnail. Nothing is sent by registering one.
+
+```ts
+export interface PluginSubmissionAttachment {
+    id: string;
+    label: string;
+    icon?: string;
+    state(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): PluginSubmissionAttachmentState | undefined;
+    select(target: PluginSubmissionTarget, channel: PluginSubmissionChannel, optionId: string): void | Promise<void>;
+    remove(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): void | Promise<void>;
+}
+```
+
+**Related types:** [PluginSubmissionAttachmentState](plugin-submissions.md#pluginsubmissionattachmentstate), [PluginSubmissionChannel](plugin-submissions.md#pluginsubmissionchannel), [PluginSubmissionTarget](plugin-submissions.md#pluginsubmissiontarget).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [id](#pluginsubmissionattachment-id)
+- [label](#pluginsubmissionattachment-label)
+- [icon](#pluginsubmissionattachment-icon)
+- [state](#pluginsubmissionattachment-state)
+- [select](#pluginsubmissionattachment-select)
+- [remove](#pluginsubmissionattachment-remove)
+
+### PluginSubmissionAttachment id
+
+```ts
+id: string;
+```
+
+### PluginSubmissionAttachment label
+
+Button text and accessible name, e.g. "Attach board".
+
+```ts
+label: string;
+```
+
+### PluginSubmissionAttachment icon
+
+Trusted plugin SVG markup, rendered decoratively before the label.
+
+```ts
+icon?: string;
+```
+
+### PluginSubmissionAttachment state
+
+Synchronous and side-effect-free; called during render for one field (a
+target plus one of its channels). Return undefined to show no control there.
+Call refreshSubmissions() when the answer changes.
+
+```ts
+state(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): PluginSubmissionAttachmentState | undefined;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `target` | `PluginSubmissionTarget` |
+| `channel` | `PluginSubmissionChannel` |
+
+**Returns:** `PluginSubmissionAttachmentState \| undefined`.
+
+### PluginSubmissionAttachment select
+
+The learner picked a menu choice for this field.
+
+```ts
+select(target: PluginSubmissionTarget, channel: PluginSubmissionChannel, optionId: string): void | Promise<void>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `target` | `PluginSubmissionTarget` |
+| `channel` | `PluginSubmissionChannel` |
+| `optionId` | `string` |
+
+**Returns:** `void \| Promise<void>`.
+
+### PluginSubmissionAttachment remove
+
+The learner removed this field's attachment.
+
+```ts
+remove(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): void | Promise<void>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `target` | `PluginSubmissionTarget` |
+| `channel` | `PluginSubmissionChannel` |
+
+**Returns:** `void \| Promise<void>`.
+
+## PluginSubmissionAttachmentOption
+
+Public SDK type, exported as `PluginSubmissionAttachmentOption`. Import with `import type`; the SDK has no runtime exports.
+
+One choice in an attach control's menu.
+
+```ts
+export interface PluginSubmissionAttachmentOption {
+    id: string;
+    label: string;
+    disabled?: boolean;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [id](#pluginsubmissionattachmentoption-id)
+- [label](#pluginsubmissionattachmentoption-label)
+- [disabled](#pluginsubmissionattachmentoption-disabled)
+
+### PluginSubmissionAttachmentOption id
+
+```ts
+id: string;
+```
+
+### PluginSubmissionAttachmentOption label
+
+```ts
+label: string;
+```
+
+### PluginSubmissionAttachmentOption disabled
+
+```ts
+disabled?: boolean;
+```
+
+## PluginSubmissionAttachmentState
+
+Public SDK type, exported as `PluginSubmissionAttachmentState`. Import with `import type`; the SDK has no runtime exports.
+
+What an attach control shows for one learner field right now.
+
+```ts
+export interface PluginSubmissionAttachmentState {
+    readonly options: readonly PluginSubmissionAttachmentOption[];
+    readonly attached?: {
+        readonly label: string;
+        readonly preview?: string;
+    };
+}
+```
+
+**Related types:** [PluginSubmissionAttachmentOption](plugin-submissions.md#pluginsubmissionattachmentoption).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [options](#pluginsubmissionattachmentstate-options)
+- [attached](#pluginsubmissionattachmentstate-attached)
+- [attached.label](#pluginsubmissionattachmentstate-attachedlabel)
+- [attached.preview](#pluginsubmissionattachmentstate-attachedpreview)
+
+### PluginSubmissionAttachmentState options
+
+Menu choices; a single choice is invoked directly by the button.
+
+```ts
+readonly options: readonly PluginSubmissionAttachmentOption[];
+```
+
+### PluginSubmissionAttachmentState attached
+
+Present while something is attached to this field: the host shows its
+thumbnail and a remove button. `preview` is a `data:image/…` URL.
+
+```ts
+readonly attached?: {
+    readonly label: string;
+    readonly preview?: string;
+};
+```
+
+### PluginSubmissionAttachmentState attached.label
+
+```ts
+readonly label: string;
+```
+
+### PluginSubmissionAttachmentState attached.preview
+
+```ts
+readonly preview?: string;
 ```
 
 ## PluginSubmissionChannel

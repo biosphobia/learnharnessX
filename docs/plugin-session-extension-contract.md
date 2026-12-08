@@ -1,4 +1,4 @@
-# Session extensions: submissions, images and page-body surfaces
+# Session extensions: submissions, images, surfaces, panes and boards
 
 Current API v1 contract for the matching source/build; use documentation/types matching
 the target app. Use the downloaded skill's `bundle.json` to identify the app;
@@ -264,7 +264,73 @@ Dialogs share headerless/X presentation within their modal bounds. `onClose` is 
 not an async veto. Abort/programmatic disposal follows normal handle cleanup. Shared
 Escape/focus ownership follows the [interaction contract](dialog-overlay-contract.md).
 
-## 9. Testing
+## 9. Session panes
+
+`ctx.ui.openSessionPanel(target, {title, content, onClose?}, {signal})` opens a pane *beside*
+one native session rather than over it. The session stays readable, scrollable and
+interactive; the pane is not an interaction layer, takes no focus and owns no Escape. Use it
+for a tool the learner works in while reading (the Drawing Pad board); use a surface (§8) for
+something that replaces the page body for a while.
+
+The host owns layout and chrome. A page body at least as wide as it is tall places the pane
+to the right of the session; a taller body places it below; a phone-width window shows it as
+a sheet over the page body. A draggable, keyboard-operable divider resizes the pane between
+20% and 80% of the body; the size is remembered per orientation in the browser. A full-page
+toggle and a close button float over the pane's top right corner, so leave roughly 76 px
+there free. `title` is the accessible name only. Content fills the pane and owns its own
+scrolling and any `touch-action`.
+
+Only native teaching and practice session targets can host a pane, and a session shows one
+at a time: opening another closes the earlier one and notifies its `onClose`. The close
+button notifies `onClose` and disposes the handle; abort, handle disposal and leaving the
+session only clean up. A missing, expired or pane-less target throws unless the signal is
+already aborted. The host may replay a content mount, so content callbacks must tolerate
+mount, cleanup, mount.
+
+## 10. Attach controls
+
+`registerSubmissionAttachment({id, label, icon?, state, select, remove})` puts a
+host-rendered control at each free-text learner field: the composer, text answers, the
+thinking and reading-thinking fields of built-in questions, practice thinking, and the
+answer/submission and thinking fields of plugin questions and problems. A field is a
+submission target (§3) plus one of its channels.
+
+The host draws only the button, its menu and the thumbnail of what is attached. The plugin
+owns everything else:
+
+- `state(target, channel)` is called during render and must be synchronous and free of
+  observable side effects. Return `undefined` for no control at that field; otherwise
+  `options` (one option is invoked directly by the button, several open a menu, all disabled
+  disables the button) and, while something is attached, `attached: {label, preview?}` with a
+  `data:image/…` preview. Call `refreshSubmissions()` whenever the answer would change.
+- `select(target, channel, optionId)` and `remove(target, channel)` report the learner's
+  choice. Both may be asynchronous; failures are reported against the plugin.
+- Registering a control sends nothing. Add the attached content in a submission interceptor
+  (§4–§5), report `hasPendingInput` when an attachment can stand in for typed text, and clear
+  the attachment in `context.onAccepted`.
+
+Key attachments by the exact occurrence in the target, not just by session, so nothing
+carries over to the next question. Malformed states and throwing callbacks hide that control
+and are reported; they never block the field.
+
+## 11. Session boards
+
+`ctx.boards.read(sessionId)` and `ctx.boards.write(sessionId, strokes, {keepalive?})` keep one
+drawing board per native session. The host stores it as
+`<data>/boards/<sessionId>.json`, beside rather than inside the session record, writes it
+atomically and deletes it when the session is deleted. This is a narrow store for stroke
+data in the documented [board format](plugin-api/boards.md), not general plugin storage:
+plugin preferences still belong in the plugin data directory.
+
+`write` replaces the whole stroke list and is last-write-wins. The host sets `updatedAt`
+and changes it only when the strokes differ from what is saved; an empty board is not
+created; strokes are validated strictly (unknown fields, non-finite numbers, duplicate ids
+and oversized boards are refused, never truncated). A saved file that cannot be read, or that
+has a newer format version, makes both calls reject and is never overwritten.
+`keepalive: true` lets a small final save outlive the page (browsers cap such bodies at
+about 64 KiB); debounce ordinary saves and flush on `pagehide`/`visibilitychange`.
+
+## 12. Testing
 
 Cover ordering/immutable transforms, readiness, final speech publication, stale occurrence/
 model/view/registration, cancellation retaining drafts, busy fallback once-only interception,

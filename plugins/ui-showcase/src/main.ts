@@ -7,6 +7,7 @@ export const REQUIRED_UI_METHODS = [
   "mountModelPicker", "mountThinkingPicker", "mountKnowledgePicker", "mountComposer",
   "mountDictation", "mountStandardComposer", "mountButton", "mountBadge", "mountSettingsRows",
   "mountMarkdown", "mountTree", "mountWorkerResult", "openMenu", "openDialog", "openSurface",
+  "openSessionPanel",
 ] as const satisfies readonly (keyof PluginUi)[];
 
 export function activate(ctx: PluginFrontendContext): () => void {
@@ -44,6 +45,37 @@ export function activate(ctx: PluginFrontendContext): () => void {
     },
   }));
   scope.own(ctx.placeAction({ id: "surface-topbar", actionId: "open-surface", location: "top-bar", sessions: ["teaching", "practice"] }));
+  // A session pane sits beside the session instead of covering it; the host owns
+  // its divider, full-page toggle and close button. One pane per page target.
+  const panels = new WeakMap<PluginSurfaceTarget, { dispose(): void }>();
+  scope.own(ctx.registerAction({
+    id: "open-panel", name: "UI Showcase pane",
+    run(context) {
+      if (context.placement !== "top-bar" || context.surface !== "session") {
+        throw new Error("UI Showcase pane requires a native session top-bar context.");
+      }
+      if (scope.signal.aborted) return;
+      const target = context.surfaceTarget, existing = panels.get(target);
+      if (existing) {
+        panels.delete(target);
+        existing.dispose();
+        return;
+      }
+      const handle = ctx.ui.openSessionPanel(target, {
+        title: "UI Showcase pane",
+        content(container) {
+          const body = document.createElement("div");
+          body.style.cssText = "padding:48px 16px 16px;font-size:13px;line-height:1.5";
+          body.textContent = "A session pane. The session beside it stays readable and interactive; drag the divider to resize, or use the host buttons to fill the page or close.";
+          container.append(body);
+          return () => body.remove();
+        },
+        onClose: () => { if (panels.get(target) === handle) panels.delete(target); },
+      }, { signal: scope.signal });
+      panels.set(target, handle);
+    },
+  }));
+  scope.own(ctx.placeAction({ id: "panel-topbar", actionId: "open-panel", location: "top-bar", sessions: ["teaching", "practice"] }));
   return scope.dispose;
 }
 

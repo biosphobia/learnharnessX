@@ -9,6 +9,9 @@ import { submissionImages, type BuiltinSubmissionCapture, type PrepareBuiltinSub
 import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
+import { SessionSplit } from "./session-panel";
+import { plainSendRefusal } from "./send-refusal";
+import { SubmissionAttachments, SubmissionTargetsProvider } from "./submission-attachments";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
 import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
@@ -1793,7 +1796,8 @@ export function Chat({
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
-				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
+				<SessionSplit target={surfaceTarget}>
+				<div ref={sessionFindScopeRef} className="relative flex min-h-0 min-w-0 flex-1">
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
@@ -2060,7 +2064,8 @@ export function Chat({
 							{openingError && <p role="alert" className="text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 							{error && (
 								<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-									<span>Something went wrong: {error.message}</span>
+									{/* An input refusal ("The selected model does not support images. Your input has been kept.") is guidance, shown as written. */}
+									<span role="alert">{plainSendRefusal(error.message) ?? `Something went wrong: ${error.message}`}</span>
 									{retryable && (
 										<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
 											Retry
@@ -2293,6 +2298,7 @@ export function Chat({
 				</SurfaceRegion>
 				<AbortTurnDialog mode={abortAsk} onClose={closeAbortAsk} onConfirm={confirmAbort} busy={busy} />
 				</div>
+				</SessionSplit>
 			</div>
 		</div>
 		</CitationActionsContext.Provider>
@@ -3172,6 +3178,13 @@ export function DockOverlay({
 									: undefined
 							}
 							claim={revealPending}
+							footer={<SubmissionTargetsProvider value={viewTargets}>
+								<SubmissionAttachments channel="readingThinking" className="justify-end pt-1" resolve={targets => {
+									if (pluginQuestion) return targets.pluginQuestion;
+									const state = nativeViewReader.current?.();
+									return pending && state && state.question.id === pending.toolCallId ? targets.answer(state.question) : undefined;
+								}} />
+							</SubmissionTargetsProvider>}
 						/>
 					)}
 					{pending && onQuestionThread && (
@@ -3184,6 +3197,7 @@ export function DockOverlay({
 						</div>
 					)}
 					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+						<SubmissionTargetsProvider value={viewTargets}>
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
@@ -3242,9 +3256,13 @@ export function DockOverlay({
 									compactionRunning={compactionRunning}
 								/>
 							) : (
-								composer
+								<>
+									<SubmissionAttachments resolve={targets => targets.text} channel="content" className="px-2.5 pt-2" />
+									{composer}
+								</>
 							)}
 						</div>
+						</SubmissionTargetsProvider>
 					</div>
 					</div>
 					</div>

@@ -1,5 +1,12 @@
 const icon = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 export const PEN = icon('<path d="m16 3 5 5M4 20l4-1L21 6a2.12 2.12 0 0 0-3-3L5 16z"/>');
 export const ERASER = icon('<path d="m4 13 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 9H7l-3-3a3 3 0 0 1 0-4Z"/><path d="m9 8 7 7M11 20h10"/>');
-export const HAND = icon('<path d="M8 13V5a2 2 0 0 1 4 0v7M12 11V3a2 2 0 0 1 4 0v9M16 11V5a2 2 0 0 1 4 0v10c0 4-3 7-7 7h-1c-2 0-4-1-5-3l-4-6a2 2 0 0 1 3-2l2 2"/>');
-export const UNDO = icon('<path d="M3 10h6M3 10V4M3 10a9 9 0 1 1 2 9"/>');
+export const SELECT = icon('<path d="M4 4h3M11 4h3M18 4h2v2M20 10v3M20 17v3h-2M14 20h-3M7 20H4v-2M4 14v-3M4 7V4"/>');
+export const SQUARE = icon('<rect x="4.5" y="4.5" width="15" height="15" rx="1"/>');
+export const TRIANGLE = icon('<path d="M12 4.5 20.5 19.5h-17z"/>');
+export const CIRCLE = icon('<circle cx="12" cy="12" r="8"/>');
+export const UNDO = icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>');
+export const REDO = icon('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>');
+export const FINGER = icon('<path d="M8 13V5a2 2 0 0 1 4 0v7M12 11V3a2 2 0 0 1 4 0v9M16 11V5a2 2 0 0 1 4 0v10c0 4-3 7-7 7h-1c-2 0-4-1-5-3l-4-6a2 2 0 0 1 3-2l2 2"/>');
+export const HOME = icon('<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="3"/>');
+export const BOARD = icon('<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14c2-5 3 2 5-2s3 1 5-3M9 21h6"/>');

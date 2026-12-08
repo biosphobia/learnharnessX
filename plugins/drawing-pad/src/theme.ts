@@ -1,35 +1,47 @@
-import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { captureBackground } from "./capture.ts";
-import { mountReference } from "./reference.ts";
-import type { Draft } from "./state.ts";
+import type { Ink } from "./model.ts";
+import type { Palette } from "./render.ts";
+import type { Settings } from "./settings.ts";
 
-// Read the selected app palette, not the operating system's color preference.
-const colors = ["--background", "--foreground", "--muted-foreground", "--border", "--lh-ink-strong", "--lh-ink-italic",
-  "--lh-ink-code", "--lh-accent", "--card", "--lh-error", "--lh-success", "--lh-warning"];
-export function appPalette(): { key: string; mode: "dark" | "light" } {
-  const root = typeof document === "undefined" ? undefined : document.documentElement;
-  const mode = root?.classList.contains("light") ? "light" : "dark";
-  const style = root ? getComputedStyle(root) : undefined;
-  return { mode, key: JSON.stringify([mode, ...colors.map(name => style?.getPropertyValue(name).trim() ?? "")]) };
+// The three accent inks are fixed per theme mode so they stay legible on the
+// app's dark and light backgrounds; the main ink is the learner's setting.
+const ACCENT_INKS: Record<"dark" | "light", Record<Exclude<Ink, "ink">, string>> = {
+  dark: { red: "#f87171", blue: "#60a5fa", green: "#4ade80" },
+  light: { red: "#dc2626", blue: "#2563eb", green: "#16a34a" },
+};
+const FALLBACK = { dark: { background: "#111111", border: "#333333", accent: "#60a5fa", danger: "#f87171" },
+  light: { background: "#ffffff", border: "#e5e7eb", accent: "#2563eb", danger: "#dc2626" } };
+
+/** The app's selected theme mode, not the operating system's preference. */
+export function themeMode(): "dark" | "light" {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("light") ? "light" : "dark";
 }
 
-/** Repaint only the saved original reference, never the current session input.
- * Offscreen mounts are temporary; the sheet's dimensions and camera stay fixed. */
-export async function recolorReference(draft: Draft, ctx: PluginFrontendContext, signal: AbortSignal): Promise<Pick<Draft, "background" | "backgroundColor">> {
-  const root = document.createElement("div"); root.className = "drawing-pad-root";
-  root.style.cssText = "position:fixed;inset:auto;left:-100000px;top:0;pointer-events:none";
-  // The original was laid out inside the session page, whose reading rules
-  // (inline math and code that never wraps) are scoped to this attribute.
-  root.setAttribute("aria-hidden", "true"); root.setAttribute("data-session-surface", ""); document.body.append(root);
-  let mounted: ReturnType<typeof mountReference> | undefined;
-  try {
-    const backgroundColor = getComputedStyle(root).backgroundColor;
-    if (!draft.reference) return { background: "", backgroundColor };
-    const reference = document.createElement("div"); reference.className = "drawing-pad-reference";
-    reference.style.width = `${draft.width}px`; root.append(reference);
-    mounted = mountReference(reference, ctx, draft.reference, signal);
-    const captured = await captureBackground(reference, mounted.slots, draft.width, draft.height, backgroundColor, signal,
-      { width: draft.width, height: draft.height, pixelRatio: draft.pixelRatio });
-    return { background: captured.background, backgroundColor: captured.backgroundColor };
-  } finally { mounted?.dispose(); root.remove(); }
+/** Resolve the board's colours from the live app theme. A throwaway probe turns
+ * the theme's custom properties into colour strings a canvas accepts. */
+export function readPalette(settings: Pick<Settings, "darkInkColor" | "lightInkColor">): Palette {
+  const mode = themeMode(), fallback = FALLBACK[mode];
+  const ink = mode === "light" ? settings.lightInkColor : settings.darkInkColor;
+  let { background, border, accent, danger } = fallback;
+  if (typeof document !== "undefined" && document.body) {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:fixed;left:-9999px;top:0;width:0;height:0;pointer-events:none";
+    document.body.append(probe);
+    try {
+      const root = getComputedStyle(document.documentElement);
+      const resolve = (name: string, otherwise: string) => {
+        // An undefined property would silently compute to the inherited text colour.
+        if (!root.getPropertyValue(name).trim()) return otherwise;
+        probe.style.color = "";
+        probe.style.color = `var(${name})`;
+        const value = probe.style.color ? getComputedStyle(probe).color : "";
+        return value && value !== "rgba(0, 0, 0, 0)" ? value : otherwise;
+      };
+      background = resolve("--background", background);
+      border = resolve("--border", border);
+      accent = resolve("--lh-accent", resolve("--primary", accent));
+      danger = resolve("--lh-error", resolve("--destructive", danger));
+    } finally { probe.remove(); }
+  }
+  const inks = { ink, ...ACCENT_INKS[mode] };
+  return { key: JSON.stringify([mode, background, border, accent, danger, ink]), background, grid: border, accent, danger, inks };
 }

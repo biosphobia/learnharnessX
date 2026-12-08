@@ -13,7 +13,7 @@ building or exercising it: plugins are trusted local code, not sandboxed extensi
 | [UI Showcase](../plugins/ui-showcase/README.md) | Runnable Community developer gallery | All 15 public UI methods, controlled values, family-local Reset and overlay ownership |
 | [Flashcards](../plugins/flashcards/README.md) | Core source reference | A complete feature: knowledge/document input, durable worker outcomes, plugin-owned storage, tree, review surfaces and settings |
 | [Coding questions](../plugins/coding-questions/README.md) | Core source reference | Teaching questions and repeated practice submissions, controlled editors, processing observations and saved-result rendering |
-| [Drawing Pad](../plugins/drawing-pad/README.md) | Core source reference | Session-context actions, shortcuts, surfaces, learner-submission image attachment and acknowledgment-aware draft consumption |
+| [Drawing Pad](../plugins/drawing-pad/README.md) | Core source reference | Session-context actions, shortcuts, a session pane, attach controls, host-kept session boards and acknowledgment-aware image attachment |
 | [Rich code blocks](../plugins/rich-code-blocks/README.md) | Core source reference | Conditional fence renderers, additive instructions, settings synchronization, local assets and bounded rendering |
 
 Hello is the smallest place to begin. The official source projects are the primary
@@ -173,33 +173,35 @@ permissions and inherited environment. Timeouts and temporary directories are no
 security isolation. Passing tests are observations, not automatic correctness or
 practice conclusion; the host's native lifecycle remains authoritative.
 
-### Drawing Pad: contextual actions and learner input preparation
+### Drawing Pad: a session pane, attach controls and a host-kept board
 
-Read the [README](../plugins/drawing-pad/README.md),
-[view context](plugin-view-context.md) and [session-extension contract](plugin-session-extension-contract.md).
+Read the [README](../plugins/drawing-pad/README.md) and the
+[session-extension contract](plugin-session-extension-contract.md) (panes, attach
+controls, session boards).
 
-1. [`src/main.ts`](../plugins/drawing-pad/src/main.ts): contextual actions and scoped
-   shortcuts, captured native surface target, settings and submission interception.
-2. [`src/reference.ts`](../plugins/drawing-pad/src/reference.ts) and
-   [`src/poses.ts`](../plugins/drawing-pad/src/poses.ts): respect host-selected input,
-   reveal/availability and accepted-pose occurrences rather than reconstructing them.
-3. [`src/state.ts`](../plugins/drawing-pad/src/state.ts) and
-   [`src/submission.ts`](../plugins/drawing-pad/src/submission.ts): captured revisions,
-   acknowledgment-aware consumption and additive native image attachment.
-4. [`src/sheet.ts`](../plugins/drawing-pad/src/sheet.ts),
-   [`src/strokes.ts`](../plugins/drawing-pad/src/strokes.ts) and
-   [`src/geometry.ts`](../plugins/drawing-pad/src/geometry.ts): plugin-owned drawing,
-   gestures, camera and bounded export geometry. Then
-   [`src/capture.ts`](../plugins/drawing-pad/src/capture.ts) and
-   [`src/fonts.ts`](../plugins/drawing-pad/src/fonts.ts) for cancellation-aware capture.
+1. [`src/main.ts`](../plugins/drawing-pad/src/main.ts): contextual action and scoped
+   shortcuts, `openSessionPanel` with replay-tolerant content, the attach control, the
+   submission interceptor that only sends attached ink, and settings.
+2. [`src/attachments.ts`](../plugins/drawing-pad/src/attachments.ts): field identity by
+   exact occurrence, what an attachment covers, additive native image channels and when
+   an image may stand in for typed text.
+3. [`src/model.ts`](../plugins/drawing-pad/src/model.ts),
+   [`src/codec.ts`](../plugins/drawing-pad/src/codec.ts) and
+   [`src/persist.ts`](../plugins/drawing-pad/src/persist.ts): immutable strokes with
+   undo/redo, the saved encoding, and debounced `ctx.boards` saving with a page-leave
+   flush.
+4. [`src/canvas.ts`](../plugins/drawing-pad/src/canvas.ts),
+   [`src/render.ts`](../plugins/drawing-pad/src/render.ts) and
+   [`src/export.ts`](../plugins/drawing-pad/src/export.ts): plugin-owned pointer
+   handling, palm rejection, low-latency ink and bounded image export.
 5. [`src/backend.ts`](../plugins/drawing-pad/src/backend.ts),
    [`src/settings.ts`](../plugins/drawing-pad/src/settings.ts),
    [`tests/`](../plugins/drawing-pad/tests/) and
    [`scripts/build.mjs`](../plugins/drawing-pad/scripts/build.mjs): preferences,
-   public learning reads, validation, fixtures and notices.
+   validation, fixtures and notices.
 
-Drawing state is per-window memory, not a durable editable answer store. The host
-still owns submission acceptance, image processing and model image-capability rules.
+The board is saved by the host per session; nothing on it is sent unless attached. The
+host still owns submission acceptance, image processing and model image-capability rules.
 
 ### Rich code blocks: conditional rendering and bundled assets
 
@@ -227,9 +229,9 @@ transparent appearance and the distinction between static drawing and simulation
 Rendering makes no model request. TeX Worker bounds and SVG sanitization are local
 feature safeguards, not a sandbox for arbitrary plugin JavaScript.
 
-### UI Showcase: all 15 UI methods
+### UI Showcase: all 16 UI methods
 
-The [README gallery map](../plugins/ui-showcase/README.md#gallery-map) groups all methods
+The [README gallery map](../plugins/ui-showcase/README.md#gallery-map) groups 15 methods
 into 12 families. Start in [`src/gallery.ts`](../plugins/ui-showcase/src/gallery.ts):
 
 | Area | Methods |
@@ -238,6 +240,9 @@ into 12 families. Start in [`src/gallery.ts`](../plugins/ui-showcase/src/gallery
 | Writing | `mountComposer`, `mountDictation`, `mountStandardComposer` |
 | Controls/content | `mountButton`, `mountBadge`, `mountSettingsRows`, `mountMarkdown`, `mountTree`, `mountWorkerResult` |
 | Overlays | `openMenu`, `openDialog`, `openSurface` |
+
+`openSessionPanel`, the sixteenth `ctx.ui` method, is shown by the **UI Showcase pane**
+top-bar action rather than a gallery family.
 
 Then read [`src/main.ts`](../plugins/ui-showcase/src/main.ts) for capability checks and
 placements, [`src/tree.ts`](../plugins/ui-showcase/src/tree.ts) for occurrence-local
@@ -284,7 +289,7 @@ behavior.
 | --- | --- | --- |
 | Flashcards | `npm run build`; `npm test` with its additional DOM-test prerequisite | `linkedom` is used by tests but not declared locally; the checkout supplies it. Native harness needs `puppeteer-core`, Chrome, Electron Node and a matching standalone host/digest. |
 | Coding questions | `npm run typecheck`, `npm test`, `npm run build`; `npm run test:browser` with Chrome | Unit tests launch real local Node processes. Browser host/Markdown are mocked. Native teaching harness needs a matching standalone host, Chrome and checkout macOS Electron; it is not a practice-turn check. |
-| Drawing Pad | `npm run typecheck`, `npm test`, `npm run build` | `test:browser` imports private checkout host components/assets and dependencies; the exported kit alone cannot run it. No `test:native` script. |
+| Drawing Pad | `npm run typecheck`, `npm test`, `npm run build` | Unit tests stub the canvas; pointer, pen and touch behaviour needs a real browser against a running host. No `test:browser` or `test:native` script. |
 | Rich code blocks | `npm run typecheck`, `npm test`, `npm run build`; `npm run test:browser` with Chrome | Browser fixture uses built bundles and real rendering libraries with a mocked host. No `test:native` script. |
 | UI Showcase | `npm run typecheck`, `npm test`, `npm run build` | Native harness needs a matching standalone host/digest, readiness flag, Chrome and Electron Node; unit UI recorders do not establish real native layout/focus. |
 

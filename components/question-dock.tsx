@@ -9,6 +9,7 @@ import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { PathInput, pathInputClassName } from "@/components/path-input";
+import { SubmissionAttachments } from "@/components/submission-attachments";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { QuestionPreview } from "@/components/question-preview";
@@ -1197,6 +1198,7 @@ function QuestionDockForm({
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
+						<SubmissionAttachments resolve={targets => targets.answer(qd)} channel={qd.mode === "text" ? "answer" : "thinking"} className="ml-auto justify-end [&+*]:!ml-0" />
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}

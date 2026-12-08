@@ -2,7 +2,8 @@
 
 import { Component, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { PluginBadgeProps, PluginButtonProps, PluginDialogProps, PluginMenuProps, PluginSurfaceProps, PluginSurfaceTarget, PluginUi, PluginWidgetHandle, PluginWidgetOptions } from "@/src/core";
+import type { PluginBadgeProps, PluginButtonProps, PluginDialogProps, PluginMenuProps, PluginSessionPanelProps, PluginSurfaceProps, PluginSurfaceTarget, PluginUi, PluginWidgetHandle, PluginWidgetOptions } from "@/src/core";
+import { SessionPanelFrame } from "./session-panel";
 import type { Dictation } from "@/components/dictation";
 import { PluginComposer, PluginDictation, PluginStandardComposer } from "@/components/plugin-composer";
 import { PluginModelPicker, PluginThinkingPicker } from "@/components/plugin-model-picker";
@@ -254,6 +255,29 @@ export function createPluginUiStore() {
 							<PluginContent content={props.content} runtime={runtime} className="h-full w-full" />
 						</PluginSurface>, boundary.signal, true, validateSurfaceBackground);
 					return handle;
+				},
+				openSessionPanel: (target: PluginSurfaceTarget, props: PluginSessionPanelProps, options: PluginWidgetOptions) => {
+					if (lifetime.aborted || options.signal.aborted) return { update() {}, dispose() {} };
+					const boundary = requireSurfaceBoundary(target);
+					const slot = boundary.panelSlot;
+					if (!slot?.isConnected) throw new Error("This page cannot host a session panel");
+					// One pane per session: the earlier one closes as if the learner closed it.
+					boundary.panel?.close();
+					let entry: { close(): void } | undefined;
+					return mount(slot, props, options, (props, runtime) => <SessionPanelFrame pluginId={pluginId} title={props.title} close={() => entry?.close()}>
+						<PluginContent content={props.content} runtime={runtime} className="h-full w-full" />
+					</SessionPanelFrame>, boundary.signal, true, undefined, [], (runtime, current) => {
+						let closing = false;
+						const owned = { close() {
+							if (closing || runtime.signal.aborted) return;
+							closing = true;
+							if (boundary.panel === owned) boundary.panel = null;
+							invoke(current().onClose, runtime.report);
+							runtime.dispose();
+						} };
+						entry = owned; boundary.panel = owned;
+						runtime.signal.addEventListener("abort", () => { if (boundary.panel === owned) boundary.panel = null; }, { once: true });
+					});
 				},
 			};
 		},

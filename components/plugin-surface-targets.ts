@@ -9,6 +9,10 @@ export interface SurfaceBoundary {
 	signal: AbortSignal;
 	controller: InteractionLayersController;
 	remembered: WeakMap<HTMLElement, HTMLElement>;
+	/** Where a session pane mounts (SessionSplit); null on pages without one. */
+	panelSlot: HTMLElement | null;
+	/** The session's open pane, if any: one at a time. */
+	panel: { close(): void } | null;
 }
 const boundaries = new WeakMap<PluginSurfaceTarget, SurfaceBoundary>();
 const currentPages = new WeakMap<Document, SurfaceBoundary>();
@@ -22,7 +26,7 @@ export function registerSurfaceBoundary(body: HTMLElement, signal: AbortSignal, 
 	const stack = Array.from(body.children).find((child): child is HTMLElement =>
 		!!HtmlElement && child instanceof HtmlElement && child.isConnected && child.hasAttribute("data-session-surface-region") &&
 		Array.from(child.children).some(mount => mount instanceof HtmlElement && mount.hasAttribute("data-session-surface-mounts")));
-	const boundary: SurfaceBoundary = { target, body, stack: stack ?? null, signal, controller, remembered: new WeakMap() };
+	const boundary: SurfaceBoundary = { target, body, stack: stack ?? null, signal, controller, remembered: new WeakMap(), panelSlot: null, panel: null };
 	if (signal.aborted) return boundary;
 	boundaries.set(target, boundary);
 	currentPages.set(body.ownerDocument, boundary);

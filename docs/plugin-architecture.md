@@ -17,6 +17,13 @@ prompts, tools, presentation, algorithms and product policy. Official and extern
 installed plugins use the same host/APIs. No special Flashcards, Coding Questions or
 Drawing Pad domain logic belongs in host infrastructure.
 
+The one per-package host table is `src/core/core-plugin-policy.ts`: which Core plugins
+start enabled until the learner chooses otherwise, and which are not offered inside the
+Android app (neither listed nor loaded there; saved data untouched). Session panes,
+attach controls and session boards (`<learning data>/boards/<sessionId>.json`) are
+general APIs any plugin may use; see the
+[session-extension contract](plugin-session-extension-contract.md).
+
 Backend learning APIs share native record interpretation and are read-only, not mandatory
 filesystem access control. Cross-file reads are not transactional. Native user-driven
 source management in the knowledge picker is not a programmable graph-write API.
