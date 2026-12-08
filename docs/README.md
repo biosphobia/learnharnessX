@@ -17,6 +17,7 @@
 - [Tool-content recovery](tool-content-recovery.md) — display-only recovery of model-authored escaping defects.
 - [Desktop builds and releases](desktop-release.md) — packaging, release gates, and updates.
 - [Android](android.md) — installing the APK, differences from desktop, building, and how the app is put together.
+- [Hosting](hosting.md) — running the server for one owner behind a password, for use from a browser or an iPad Home Screen.
 
 ## Teaching method
 
