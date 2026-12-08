@@ -44,7 +44,7 @@ import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { MenuShell } from "@/components/menu-shell";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { DictationLanguageSetting } from "@/components/dictation-language";
-import { useAndroidHost } from "@/components/host-platform";
+import { useAndroidHost, useHostedMode } from "@/components/host-platform";
 
 /** One pi-ai provider with plain API-key auth (the Platform seam —
  *  derived from pi-ai's own env-key table; no drift possible). */
@@ -383,6 +383,7 @@ export function KeysSection({
 	initialRow?: string;
 }) {
 	const android = useAndroidHost();
+	const hosted = useHostedMode();
 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
 	const [providers, setProviders] = useState<ProviderKeyInfo[] | undefined>(undefined);
 	const [loading, setLoading] = useState(true);
@@ -596,8 +597,9 @@ export function KeysSection({
 				<SubscriptionConnections />
 			</SettingsGroup>
 
-			{/* The Claude Code CLI cannot be installed on Android. */}
-			{!android && <SettingsGroup label="External CLI" testid="group-external-cli">
+			{/* The Claude Code CLI cannot be installed on Android, and a hosted
+			    server has no signed-in CLI to use. */}
+			{!android && !hosted && <SettingsGroup label="External CLI" testid="group-external-cli">
 				<ClaudeCodeInstallationStatus />
 			</SettingsGroup>}
 
