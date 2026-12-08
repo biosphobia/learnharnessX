@@ -1,0 +1,30 @@
+# Render blueprint for a hosted LearnHarness (docs/hosting.md).
+# One web service built from the Dockerfile, with a persistent disk for
+# everything that must survive a redeploy: chats, graph, settings, saved
+# keys, uploaded attachments and the session-signing key.
+services:
+  - type: web
+    name: learnharness
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # A persistent disk needs a paid instance type. Demo verification starts
+    # Chromium on the server; if demos fail to verify, use a larger instance.
+    plan: starter
+    # Answers without a session; says only that the server is up.
+    healthCheckPath: /api/health
+    disk:
+      name: learnharness-data
+      mountPath: /var/lib/learnharness
+      sizeGB: 5
+    envVars:
+      # Turns hosted mode on. Render asks for the value when the blueprint is
+      # created; paste the output of `node scripts/hash-password.mjs`.
+      # Never the password itself.
+      - key: LH_HOSTED_PASSWORD_HASH
+        sync: false
+      # The service's own onrender.com name is accepted automatically. For a
+      # custom domain, add this variable in the dashboard with the domain as
+      # its value (comma-separated for several):
+      # - key: LH_ALLOWED_HOSTS
+      #   value: learn.example.com

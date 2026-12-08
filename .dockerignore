@@ -1,0 +1,40 @@
+# Keep the build context to the sources. Never send learner data or secrets
+# to the Docker daemon: the image must not contain either.
+
+.git
+.github
+.claude
+.memory
+
+# Dependencies and build output are produced inside the image.
+node_modules
+plugins/*/node_modules
+plugins/*/.sdk
+.next
+dist
+core-plugins
+.core-plugins-*
+public/plugin-authoring
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Learner data and credentials.
+data
+.fresh-data
+real-data-extraction
+auth.json
+hosted-session.json
+chatgpt-credentials.json*
+github-copilot-credentials.json*
+xai-credentials.json*
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# The Android shell's build outputs (hundreds of megabytes).
+android/app/build
+android/build
+android/.gradle
+android/local.properties
