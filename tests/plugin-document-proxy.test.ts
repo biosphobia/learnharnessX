@@ -39,9 +39,12 @@ it("Proxy retains API roots, siblings, endpoint lookalikes and all other API rou
 		"/api/plugins/document-one/other/documents/markdown", "/api/plugins/documents/markdown",
 		"/api/graph/import", "/api/events", "/api/chat", "/api/settings/models", "/api/chats/scratch/markdown",
 	]) assert.equal(proxyMatches(path), true, path);
+	// Pages are matched too, for hosted mode's sign-in (tests/hosted-proxy.test.ts);
+	// outside hosted mode Proxy passes everything that is not under /api.
 	for (const path of ["/", "/chat/new", "/apix", "/api-other/plugins/document-one/documents/markdown"]) {
-		assert.equal(proxyMatches(path), false, path);
+		assert.equal(proxyMatches(path), true, path);
 	}
+	assert.equal(proxyMatches("/_next/static/chunks/main.js"), false);
 });
 
 /** Use installed Next's real clone/finalize implementation, not a mock of its
