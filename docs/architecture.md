@@ -158,11 +158,15 @@ Extraction is the construction writer, not the only mutation: source/session/nod
 | Propositions, chains, checkpoints, coverage | `graph/{nodes,chains,sessions,coverage}.jsonl` |
 | Sources, organization, positions, render preferences | JSON maps under `graph/` |
 | Preferences and prompt overrides | `settings.json`, `prompts/` |
+| Sync bookkeeping: base hashes, deletion trash, safety copies; on a hub also devices, tombstones, recovery | `sync/` (see [Sync](sync.md)) |
 | Core plugin writable records | `core-plugin-data/<id>/` |
 | Community plugin code and writable records | `plugins/<id>/{dist,data}/` |
 | Keys and custom-endpoint binding | Separate `auth.json`, selected by `LH_AUTH_FILE` |
+| A linked device's sync token | `sync-device.json` beside `auth.json` |
 
 Adapters use synchronous filesystem operations. JSONL reads skip corrupt/invalid lines; graph derivation merges repeated assertions. Some replacements use temp-file rename, but ordinary whole-file writes are not database transactions. Same-event-loop serialization is not cross-process locking or crash atomicity. Use **one server owner per data/auth profile**.
+
+[Sync](sync.md) runs inside that one owner and follows the same rule. It does not lock files. Each of its writes is one synchronous block that hashes the file again, compares it with the content the decision was based on, and renames a finished temp file into place, so a store write cannot interleave with it. A session with a live turn or a compaction in flight is skipped. Stores report deliberate deletions through [`deletion-hook.ts`](../src/store/deletion-hook.ts), called just before the unlink or ledger rewrite. After applying changes sync emits the affected `/api/events` notifications plus `sync-changed`.
 
 Chats and graph-family files have separate version guards; absent stamps read as v1, and newer versions are refused. Positions are rebuildable and unstamped. Settings have their own version/sanitization policy. Format counters are not app versions. Golden fixtures exercise compatibility. Graph-store initialization removes retired ledgers, so importing stores is not a universally read-only inspection method.
 

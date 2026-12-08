@@ -37,6 +37,7 @@ import * as path from "node:path";
 import { LEDGER_FILES, POSITIONS_FILE, SOURCES_FILE } from "../../config.ts";
 import { assertGraphFormat, ensureGraphFormat } from "./graph-format.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
+import { beforeDelete } from "./deletion-hook.ts";
 import type {
 	GraphChain,
 	GraphNode,
@@ -181,6 +182,7 @@ export const graphStore: GraphStore = {
 		let removed = 0;
 		for (const id of ids) if (Object.hasOwn(all, id)) { delete all[id]; removed++; }
 		if (removed === 0) return 0;
+		beforeDelete(SOURCES_FILE);
 		writeFileAtomicSync(SOURCES_FILE, JSON.stringify(all, null, "\t"));
 		removeLeftoverTemps(SOURCES_FILE); // crash leftovers would still hold the deleted sources
 		return removed;
@@ -227,6 +229,7 @@ export const graphStore: GraphStore = {
 			// JSONL: one record per line, trailing newline — the reader
 			// must see exactly what appendLine would have written.
 			const body = records.map((record) => JSON.stringify(record)).join("\n") + (records.length > 0 ? "\n" : "");
+			beforeDelete(file);
 			writeFileAtomicSync(file, body);
 			removeLeftoverTemps(file); // crash leftovers would still hold the purged records
 		}

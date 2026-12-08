@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AUTH_FILE } from "../../../config.ts";
-import { comparisonPath, guardSourcePath, isWithin, realSourcePath as realOrMissing, resolvePolicy, type ResolvedFileAccessPolicy } from "./file-access.ts";
+import { comparisonPath, guardSourcePath, isWithin, realSourcePath as realOrMissing, resolvePolicy, sourcePathAlias, type ResolvedFileAccessPolicy } from "./file-access.ts";
 
 /**
  * Shared plumbing for the learner-filesystem tools (ls / find / grep) —
@@ -85,7 +85,8 @@ const SENSITIVE_HOME_PATHS = [
 
 /** Templates are deliberately included: their names do not guarantee safe contents. */
 const ENV_FILE = /^\.env(\..*)?$/i;
-const SUBSCRIPTION_FILES = ["chatgpt-credentials.json", "github-copilot-credentials.json", "xai-credentials.json"];
+// sync-device.json holds this device's sync token (src/server/sync/device.ts).
+const SUBSCRIPTION_FILES = ["chatgpt-credentials.json", "github-copilot-credentials.json", "xai-credentials.json", "sync-device.json"];
 /** Hosted mode's session-signing key (src/server/hosted-access.ts), kept beside the auth store. */
 const HOSTED_SESSION_FILE = "hosted-session.json";
 // Match the actual writers in store/auth.ts and electron/{chatgpt,subscription-store}.cjs.
@@ -100,7 +101,8 @@ function isCredentialTemp(absolute: string, directory: string, authBasename: str
 	const file = comparisonPath(absolute);
 	if (path.relative(comparisonPath(directory), path.dirname(file)) !== "") return false;
 	const name = path.basename(file);
-	return CREDENTIAL_TEMP.test(name) || [authBasename, HOSTED_SESSION_FILE].some((base) => {
+	// auth.json and the sync token are both written through store/atomic-write.ts.
+	return CREDENTIAL_TEMP.test(name) || [authBasename, HOSTED_SESSION_FILE, "sync-device.json"].some((base) => {
 		const prefix = `${base}.tmp-`;
 		return name.toLowerCase().startsWith(prefix.toLowerCase()) && ATOMIC_TEMP_UUID.test(name.slice(prefix.length));
 	});
@@ -187,7 +189,10 @@ export function resolveSourcePath(p?: string, policy?: ResolvedFileAccessPolicy)
 	const resolved = !p ? home : p === "~" || p.startsWith("~/") || p.startsWith(`~${path.sep}`)
 		? path.join(home, p.slice(1))
 		: path.resolve(home, p);
-	return guardSourcePath(checkedSourcePath(resolved, sourcePathCheck(home)), policy);
+	// A path from another device (a synced attachment) that does not exist here
+	// resolves to sync's local copy, which then passes the same two checks.
+	const target = p && !fsSync.existsSync(/* turbopackIgnore: true */ resolved) ? sourcePathAlias(p) ?? resolved : resolved;
+	return guardSourcePath(checkedSourcePath(target, sourcePathCheck(home)), policy);
 }
 
 /** Explicit paths retain their HOME meaning. Only an omitted directory in

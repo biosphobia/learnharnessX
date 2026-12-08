@@ -8,6 +8,7 @@ import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteD
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
 import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
+import { SyncStatusLine } from "@/components/sync-status";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
 import { BrailleSpinner } from "@/components/braille-spinner";
@@ -1095,6 +1096,7 @@ function SessionsSidebar() {
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
 					<div className="px-3 pb-3 pt-1">
+						<SyncStatusLine onOpen={() => { closeDrawer(); openSettings("sync"); }} />
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"

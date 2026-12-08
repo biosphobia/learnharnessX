@@ -60,6 +60,8 @@ All three platforms support in-app updates.
 - **Android (arm64, Android 8+):** an APK installed by hand once, which then updates itself. It runs fully on the device. See [Android](docs/android.md) for installation, the differences from desktop, and building it yourself.
 - **Browser (iPad, Mac, anything else):** run the server on a host of your own and sign in with a password; on iPad it can be added to the Home Screen. Single-owner only. See [Hosting](docs/hosting.md) for deployment and the differences from desktop.
 
+Devices can be linked to a hosted LearnHarness server so sessions, the knowledge graph, preferences and attached files stay the same everywhere. See [Sync](docs/sync.md).
+
 ## Your keys, your data
 
 - **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
