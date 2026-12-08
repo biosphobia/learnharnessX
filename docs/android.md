@@ -29,6 +29,7 @@ A debug APK is signed with a per-machine debug key. Android refuses to replace a
 | Coding questions | Tests that run with `node` or `sh` work. `python3` and compilers are not on the device, so those tests report "Could not run tests". |
 | Exports and downloads | Saved to the device's **Downloads** folder. |
 | Updates | The app updates itself from this repository's Android releases; see [Updates](#updates). |
+| Sync | Settings → Sync links the app to a hosted server. Synced copies of files attached on other devices go to `Attachments/Synced`. See [Sync](sync.md). |
 | Community plugins folder | Lives in app storage; there is no "Open plugins folder" button. |
 | Keyboard | On a touch screen, Enter inserts a new line and the Send button submits. With a hardware keyboard and a mouse the desktop rule applies. |
 | Context menus | Long-press a session, folder or graph node. "Move to…" in those menus replaces drag and drop. |
@@ -127,7 +128,7 @@ As on desktop, this is a boundary against other local apps and web pages, not us
 
 ### Data location
 
-App-private storage (`/data/data/ai.learnharness.android/files/`): `data/` (chats, jobs, graph, settings, plugins), `auth.json` and subscription credential files, `home/Attachments/`, `logs/server.log`, and the unpacked server under `server/`. Uninstalling the app deletes all of it. Backups are disabled so keys are not copied off the device.
+App-private storage (`/data/data/ai.learnharness.android/files/`): `data/` (chats, jobs, graph, settings, plugins), `auth.json`, subscription credential files and the sync token (`sync-device.json`), `home/Attachments/`, `logs/server.log`, and the unpacked server under `server/`. Uninstalling the app deletes all of it. Backups are disabled so keys are not copied off the device.
 
 ## Troubleshooting
 
