@@ -670,6 +670,13 @@ export interface PluginFrontendContext {
     refreshActions(): void;
     registerSubmissionInterceptor(definition: PluginSubmissionInterceptor): () => void;
     refreshSubmissions(): void;
+    registerSubmissionAttachment(definition: PluginSubmissionAttachment): () => void;
+    readonly boards: {
+        read(sessionId: string): Promise<BoardFile | null>;
+        write(sessionId: string, strokes: readonly BoardStroke[], options?: {
+            keepalive?: boolean;
+        }): Promise<BoardFile | null>;
+    };
     registerSettings(mount: PluginView["mount"]): () => void;
     registerSettings(schema: import("./plugin-ui.ts").PluginSettingsSchema): import("./plugin-ui.ts").PluginWidgetHandle<import("./plugin-ui.ts").PluginSettingsSchema>;
     registerSettings(settings: PluginSettingsRegistration): (() => void) | import("./plugin-ui.ts").PluginWidgetHandle<import("./plugin-ui.ts").PluginSettingsSchema>;
@@ -701,7 +708,7 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [BoardFile](boards.md#boardfile), [BoardStroke](boards.md#boardstroke), [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionAttachment](plugin-submissions.md#pluginsubmissionattachment), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -714,6 +721,10 @@ export interface PluginFrontendContext {
 - [refreshActions](#pluginfrontendcontext-refreshactions)
 - [registerSubmissionInterceptor](#pluginfrontendcontext-registersubmissioninterceptor)
 - [refreshSubmissions](#pluginfrontendcontext-refreshsubmissions)
+- [registerSubmissionAttachment](#pluginfrontendcontext-registersubmissionattachment)
+- [boards](#pluginfrontendcontext-boards)
+- [boards.read](#pluginfrontendcontext-boardsread)
+- [boards.write](#pluginfrontendcontext-boardswrite)
 - [registerSettings](#pluginfrontendcontext-registersettings) — 3 signatures/variants
 - [ui](#pluginfrontendcontext-ui)
 - [registerCodeBlock](#pluginfrontendcontext-registercodeblock)
@@ -837,13 +848,80 @@ registerSubmissionInterceptor(definition: PluginSubmissionInterceptor): () => vo
 
 ### PluginFrontendContext refreshSubmissions
 
-Notify the host when plugin-owned pending submission input changes.
+Notify the host when plugin-owned pending submission input or an attach
+control's state changes.
 
 ```ts
 refreshSubmissions(): void;
 ```
 
 **Returns:** `void`.
+
+### PluginFrontendContext registerSubmissionAttachment
+
+Register a host-rendered attach control for free-text learner fields.
+Invalid or duplicate definitions throw; returns unregister. The control
+sends nothing itself: add the attached content in a submission interceptor.
+
+```ts
+registerSubmissionAttachment(definition: PluginSubmissionAttachment): () => void;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `definition` | `PluginSubmissionAttachment` |
+
+**Returns:** `() => void`.
+
+### PluginFrontendContext boards
+
+Host-kept drawing boards, one per native session, saved beside (not inside)
+the session record and deleted with it. Not general plugin storage.
+
+```ts
+readonly boards: {
+    read(sessionId: string): Promise<BoardFile | null>;
+    write(sessionId: string, strokes: readonly BoardStroke[], options?: {
+        keepalive?: boolean;
+    }): Promise<BoardFile | null>;
+};
+```
+
+### PluginFrontendContext boards.read
+
+Read a session's saved board, or null when it has none. Rejects for an
+unknown session, an unreadable file or an expired activation.
+
+```ts
+read(sessionId: string): Promise<BoardFile | null>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `sessionId` | `string` |
+
+**Returns:** `Promise<BoardFile \| null>`.
+
+### PluginFrontendContext boards.write
+
+Replace a session's strokes and resolve the stored board (null when an
+empty board was not created). `updatedAt` moves only when the strokes
+differ from what is saved. `keepalive` lets a small final save outlive
+the page; invalid strokes or an unknown session reject.
+
+```ts
+write(sessionId: string, strokes: readonly BoardStroke[], options?: {
+    keepalive?: boolean;
+}): Promise<BoardFile | null>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `sessionId` | `string` |
+| `strokes` | `readonly BoardStroke[]` |
+| `options?` | `{             keepalive?: boolean;         }` |
+
+**Returns:** `Promise<BoardFile \| null>`.
 
 ### PluginFrontendContext registerSettings
 

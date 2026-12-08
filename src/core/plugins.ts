@@ -18,7 +18,9 @@ import type { PluginQuestionRenderer, PluginQuestionTypeDefinition } from "./plu
 export type * from "./plugin-questions.ts";
 import type { PluginProblemTypeDefinition, PluginProblemRenderer } from "./plugin-problems.ts";
 export type * from "./plugin-problems.ts";
-import type { PluginSubmissionInterceptor } from "./plugin-submissions.ts";
+import type { PluginSubmissionAttachment, PluginSubmissionInterceptor } from "./plugin-submissions.ts";
+import type { BoardFile, BoardStroke } from "./boards.ts";
+export type { BoardFile, BoardInk, BoardShape, BoardStroke } from "./boards.ts";
 export type * from "./plugin-submissions.ts";
 
 export const PLUGIN_API_VERSION = 1 as const;
@@ -302,8 +304,25 @@ export interface PluginFrontendContext {
 	 * duplicate definitions throw; returned unregister aborts its captured scope.
 	 * Acceptance, retry and draft-retention rules remain host-owned. */
 	registerSubmissionInterceptor(definition: PluginSubmissionInterceptor): () => void;
-	/** Notify the host when plugin-owned pending submission input changes. */
+	/** Notify the host when plugin-owned pending submission input or an attach
+	 * control's state changes. */
 	refreshSubmissions(): void;
+	/** Register a host-rendered attach control for free-text learner fields.
+	 * Invalid or duplicate definitions throw; returns unregister. The control
+	 * sends nothing itself: add the attached content in a submission interceptor. */
+	registerSubmissionAttachment(definition: PluginSubmissionAttachment): () => void;
+	/** Host-kept drawing boards, one per native session, saved beside (not inside)
+	 * the session record and deleted with it. Not general plugin storage. */
+	readonly boards: {
+		/** Read a session's saved board, or null when it has none. Rejects for an
+		 * unknown session, an unreadable file or an expired activation. */
+		read(sessionId: string): Promise<BoardFile | null>;
+		/** Replace a session's strokes and resolve the stored board (null when an
+		 * empty board was not created). `updatedAt` moves only when the strokes
+		 * differ from what is saved. `keepalive` lets a small final save outlive
+		 * the page; invalid strokes or an unknown session reject. */
+		write(sessionId: string, strokes: readonly BoardStroke[], options?: { keepalive?: boolean }): Promise<BoardFile | null>;
+	};
 	/** Register a lazy settings-body mount; returns unregister. Only one settings
 	 * registration is allowed per activation. Mount signal scopes its child UI. */
 	registerSettings(mount: PluginView["mount"]): () => void;

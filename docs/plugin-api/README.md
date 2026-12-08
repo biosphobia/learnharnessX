@@ -23,6 +23,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 
 ## Modules
 
+- [boards](boards.md)
 - [contracts-chat](contracts-chat.md)
 - [contracts-graph](contracts-graph.md)
 - [contracts-jobs](contracts-jobs.md)
@@ -49,6 +50,10 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 
 | Type | Module |
 | --- | --- |
+| [BoardFile](boards.md#boardfile) | `boards` |
+| [BoardInk](boards.md#boardink) | `boards` |
+| [BoardShape](boards.md#boardshape) | `boards` |
+| [BoardStroke](boards.md#boardstroke) | `boards` |
 | [ChatListItem](contracts-chat.md#chatlistitem) | `contracts-chat` |
 | [ChatRecord](contracts-chat.md#chatrecord) | `contracts-chat` |
 | [CoverageEntry](contracts-graph.md#coverageentry) | `contracts-graph` |
@@ -145,6 +150,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginQuestionValidationContext](plugin-questions.md#pluginquestionvalidationcontext) | `plugin-questions` |
 | [PluginQuestionValidationResult](plugin-questions.md#pluginquestionvalidationresult) | `plugin-questions` |
 | [PluginQuestionVariant](plugin-questions.md#pluginquestionvariant) | `plugin-questions` |
+| [PluginSessionPanelProps](plugin-ui.md#pluginsessionpanelprops) | `plugin-ui` |
 | [PluginSessionViewContext](plugin-view-context.md#pluginsessionviewcontext) | `plugin-view-context` |
 | [PluginSessionViewInput](plugin-view-context.md#pluginsessionviewinput) | `plugin-view-context` |
 | [PluginSettingsRegistration](plugins.md#pluginsettingsregistration) | `plugins` |
@@ -153,6 +159,9 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginShortcutViewScope](plugin-shortcuts.md#pluginshortcutviewscope) | `plugin-shortcuts` |
 | [PluginStandardComposerProps](plugin-ui.md#pluginstandardcomposerprops) | `plugin-ui` |
 | [PluginSubmission](plugin-submissions.md#pluginsubmission) | `plugin-submissions` |
+| [PluginSubmissionAttachment](plugin-submissions.md#pluginsubmissionattachment) | `plugin-submissions` |
+| [PluginSubmissionAttachmentOption](plugin-submissions.md#pluginsubmissionattachmentoption) | `plugin-submissions` |
+| [PluginSubmissionAttachmentState](plugin-submissions.md#pluginsubmissionattachmentstate) | `plugin-submissions` |
 | [PluginSubmissionChannel](plugin-submissions.md#pluginsubmissionchannel) | `plugin-submissions` |
 | [PluginSubmissionContent](plugin-submissions.md#pluginsubmissioncontent) | `plugin-submissions` |
 | [PluginSubmissionContext](plugin-submissions.md#pluginsubmissioncontext) | `plugin-submissions` |
@@ -194,6 +203,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 
 These are reachable through public data, event, inheritance or helper-type relationships. Types not re-exported from the SDK root cannot be imported by name from that root; access them through public types rather than private app imports.
 
+- [BOARD_FORMAT_VERSION](boards.md#board_format_version) — `boards`
 - [CallUsage](contracts-chat.md#callusage) — `contracts-chat`
 - [ChatKind](contracts-chat.md#chatkind) — `contracts-chat`
 - [ChatSettings](contracts-chat.md#chatsettings) — `contracts-chat`
@@ -256,4 +266,4 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
 
-Coverage: **140 public types**, **57 supporting declarations**, **897 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
+Coverage: **148 public types**, **58 supporting declarations**, **928 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.

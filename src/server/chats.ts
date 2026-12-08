@@ -181,6 +181,10 @@ function finishChatDeletion(chatId: string, mode: ChatDeleteMode): Extract<ChatD
 function finishChatRecordDeletion(chatId: string): number {
 	const jobsRemoved = stores.jobStore.deleteJobsForChat(chatId);
 	if (stores.chatStore.deleteChat(chatId)) {
+		// The session's board has no other owner. A failed removal is reported,
+		// not thrown: the session itself is already gone.
+		try { stores.boardStore.deleteBoard(chatId); }
+		catch (error) { console.warn(`[boards] could not remove the board of deleted session ${chatId}:`, error); }
 		discardChatDeliveries(chatId);
 		clearTurnFailure(chatId);
 		clearExtractionError(chatId);

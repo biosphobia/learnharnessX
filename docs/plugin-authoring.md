@@ -88,6 +88,9 @@ a plugin.
 | Custom practice problem and editor | `registerProblemType` + `registerProblemRenderer`; [problem contract](plugin-problem-contract.md) |
 | Transform learner input or attach images | `registerSubmissionInterceptor`; [session extensions](plugin-session-extension-contract.md) |
 | Cover the current page body | `ctx.ui.openSurface`; [surface contract](plugin-session-extension-contract.md#8-public-surface-contract) |
+| Work beside a session without covering it | `ctx.ui.openSessionPanel`; [session panes](plugin-session-extension-contract.md#9-session-panes) |
+| Offer an attach control at learner text fields | `registerSubmissionAttachment`; [attach controls](plugin-session-extension-contract.md#10-attach-controls) |
+| Keep a drawing board with a session | `ctx.boards`; [session boards](plugin-session-extension-contract.md#11-session-boards) |
 | Render code fences or tool results | `registerCodeBlock`, `registerToolRenderer` below |
 | Display a controlled hierarchy | `ctx.ui.mountTree`; [tree contract](plugin-tree-contract.md) |
 | Convert an uploaded PDF/text file | Frontend `ctx.documents.toMarkdown` below |
@@ -382,6 +385,7 @@ plugin owns values and persistence; feed accepted values back through `update`.
 | `openMenu` | `items: [{key,label,onSelect,disabled?}]`; optional `label`, `preferredSide`, `onClose` |
 | `openDialog` | Accessible `title`, `content`, optional `onClose` |
 | `openSurface` | Accessible `title`, `content`; optional `background`, `onClose`; optional explicit native-view target |
+| `openSessionPanel` | Native session target, accessible `title`, `content`; optional `onClose` |
 
 Mount methods take a container before props; `openMenu` takes an anchor. See the types
 for complete signatures. Callbacks may be async; errors surface rather than count as success.

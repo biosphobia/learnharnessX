@@ -10,6 +10,7 @@ import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { PathInput } from "@/components/path-input";
+import { SubmissionAttachments } from "@/components/submission-attachments";
 import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
 import { cn } from "@/lib/utils";
 
@@ -154,6 +155,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			</div>
 
 			{customInput?.editor}
+			{customInput && <SubmissionAttachments resolve={targets => targets.pluginProblem} channel="submission" className="justify-end px-3" />}
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
@@ -201,6 +203,9 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
+					{customInput
+						? <SubmissionAttachments resolve={targets => targets.pluginProblem} channel="thinking" className="ml-auto justify-end [&+*]:!ml-0" />
+						: <SubmissionAttachments resolve={targets => targets.thinking} channel="content" className="ml-auto justify-end [&+*]:!ml-0" />}
 					<Button
 						type="button"
 						data-testid="practice-send"

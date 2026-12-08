@@ -4,7 +4,7 @@ import type {
 	PluginActionContext, PluginActionPlacement, PluginSettingsRegistration, PluginPageActionContext, PluginActionShortcut, CommunityOffer,
 } from "@/src/core";
 
-import { preparePluginShortcut, copyPluginSubmissionTarget, preparePluginSubmissionInterceptor, type PluginSubmissionInterceptor, type PluginSubmissionTarget } from "../src/core/index.ts";
+import { preparePluginShortcut, copyPluginSubmissionTarget, preparePluginSubmissionInterceptor, preparePluginSubmissionAttachment, preparePluginSubmissionAttachmentState, parseBoardFile, type BoardFile, type PluginSubmissionAttachment, type PluginSubmissionAttachmentState, type PluginSubmissionChannel, type PluginSubmissionInterceptor, type PluginSubmissionTarget } from "../src/core/index.ts";
 import { orderSubmissionInterceptors, type SubmissionInterceptorRegistration } from "./plugin-submission-runner.ts";
 
 export type PluginMount = (container: HTMLElement, signal: AbortSignal) => ReturnType<PluginView["mount"]>;
@@ -16,6 +16,21 @@ export type CodeBlockRegistration = PluginRendererRegistration<PluginCodeBlockRe
 export type ToolRendererRegistration = PluginRendererRegistration<PluginToolRenderer>;
 export type QuestionRendererRegistration = PluginRendererRegistration<import("@/src/core").PluginQuestionRenderer>;
 export type ProblemRendererRegistration = PluginRendererRegistration<import("@/src/core").PluginProblemRenderer>;
+/** One plugin attach control resolved for one learner field. */
+export interface SubmissionAttachmentControl {
+	readonly key: string;
+	readonly label: string;
+	readonly icon?: string;
+	readonly state: PluginSubmissionAttachmentState;
+	select(optionId: string): void;
+	remove(): void;
+}
+interface SubmissionAttachmentRegistration {
+	readonly pluginId: string;
+	readonly definition: Readonly<PluginSubmissionAttachment>;
+	isCurrent(): boolean;
+	report(error: unknown): void;
+}
 export interface FrontendPlugin {
 	info: PluginInfo;
 	phase: "disabled" | "loading" | "active" | "error";
@@ -65,6 +80,7 @@ interface Lifecycle {
 	questionRenderers: Map<string, QuestionRendererRegistration>;
 	problemRenderers: Map<string, ProblemRendererRegistration>;
 	submissionInterceptors: Map<string, SubmissionInterceptorRegistration>;
+	submissionAttachments: Map<string, SubmissionAttachmentRegistration>;
 	settings?: PluginSettingsRegistration;
 	notifications: Set<(event: PluginNotification) => void>;
 	events: Set<(event: ServerEvent) => void>;
@@ -83,6 +99,8 @@ export interface PluginHost {
 	openSettings?(pluginId: string): void;
 	createUi?(options: { signal: AbortSignal; pluginId?: string; onError: (error: unknown) => void }): import("@/src/core/plugin-ui").PluginUi;
 	style?(url: string, onError: () => void): PluginCleanup;
+	/** Packages this window never lists or activates, whatever the server reports. */
+	unavailable?(info: PluginInfo): boolean;
 }
 
 export function pluginViewPath(pluginId: string, viewId: string): string {
@@ -209,7 +227,7 @@ export class PluginFrontendManager {
 		if (life.teardown) return life.teardown;
 		life.controller.abort();
 		life.views.clear(); life.actions.clear(); life.placements.clear(); life.actionBusy.clear(); life.settings = undefined;
-		life.codeBlocks.clear(); life.toolRenderers.clear(); life.questionRenderers.clear(); life.problemRenderers.clear(); life.submissionInterceptors.clear();
+		life.codeBlocks.clear(); life.toolRenderers.clear(); life.questionRenderers.clear(); life.problemRenderers.clear(); life.submissionInterceptors.clear(); life.submissionAttachments.clear();
 		life.notifications.clear(); life.events.clear(); life.resyncs.clear();
 		const cleanups = [...life.cleanups].reverse();
 		life.cleanups.clear();
@@ -262,6 +280,7 @@ export class PluginFrontendManager {
 	/** Also the test seam for server-truth lifecycle transitions. */
 	reconcile(infos: PluginInfo[]) {
 		if (this.disposed) return;
+		if (this.host.unavailable) infos = infos.filter(info => !this.host.unavailable!(info));
 		this.infos = infos;
 		for (const life of [...this.lives.values()]) {
 			const info = infos.find(item => item.id === life.id);
@@ -272,7 +291,7 @@ export class PluginFrontendManager {
 			const life: Lifecycle = {
 				id: info.id, revision: info.revision, controller: new AbortController(), cleanups: new Set(),
 				activation: Promise.resolve(), tasks: new Set(),
-				views: new Map(), actions: new Map(), shortcuts: new Map(), placements: new Map(), actionBusy: new Set(), codeBlocks: new Map(), toolRenderers: new Map(), questionRenderers: new Map(), problemRenderers: new Map(), submissionInterceptors: new Map(),
+				views: new Map(), actions: new Map(), shortcuts: new Map(), placements: new Map(), actionBusy: new Set(), codeBlocks: new Map(), toolRenderers: new Map(), questionRenderers: new Map(), problemRenderers: new Map(), submissionInterceptors: new Map(), submissionAttachments: new Map(),
 				notifications: new Set(), events: new Set(), resyncs: new Set(), phase: "loading",
 			};
 			this.cleanupErrors.delete(info.id);
@@ -418,6 +437,38 @@ export class PluginFrontendManager {
 					life.submissionInterceptors.delete(interceptor.id); controller.abort();
 					life.controller.signal.removeEventListener("abort", abort); this.publish();
 				};
+			},
+			registerSubmissionAttachment: (definition: PluginSubmissionAttachment) => {
+				if (!this.current(life)) return () => {};
+				const owned = preparePluginSubmissionAttachment(definition);
+				if (life.submissionAttachments.has(owned.id)) throw new Error(`Duplicate submission attachment: ${owned.id}`);
+				const registration: SubmissionAttachmentRegistration = Object.freeze({ pluginId: life.id, definition: owned,
+					isCurrent: () => this.current(life) && life.submissionAttachments.get(owned.id) === registration,
+					report: (error: unknown) => this.report(life, error),
+				});
+				life.submissionAttachments.set(owned.id, registration); this.publish();
+				return () => {
+					if (life.submissionAttachments.get(owned.id) !== registration) return;
+					life.submissionAttachments.delete(owned.id); this.publish();
+				};
+			},
+			boards: {
+				read: async (sessionId: string) => {
+					if (!this.current(life)) throw new Error("Plugin is no longer active");
+					const body = await this.json(`/api/chats/${encodeURIComponent(sessionId)}/board`, { signal: life.controller.signal }) as { board: unknown };
+					if (!this.current(life)) throw new Error("Plugin is no longer active");
+					return body.board === null ? null : parseBoardFile(body.board);
+				},
+				write: async (sessionId: string, strokes, options) => {
+					if (!this.current(life)) throw new Error("Plugin is no longer active");
+					// A keepalive save is meant to outlive the page, so it is not
+					// tied to the activation signal that page teardown aborts.
+					const body = await this.json(`/api/chats/${encodeURIComponent(sessionId)}/board`, {
+						method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ strokes }),
+						...(options?.keepalive ? { keepalive: true } : { signal: life.controller.signal }),
+					}) as { board: unknown };
+					return body.board === null ? null : parseBoardFile(body.board) as BoardFile;
+				},
 			},
 			get ui() {
 				if (!ui) {
@@ -673,6 +724,36 @@ export class PluginFrontendManager {
 			}
 		}
 		return pending;
+	}
+	/** Attach controls for one learner field, in plugin then registration order.
+	 * Called during render: a throwing or malformed state shows no control and is
+	 * reported once, after render. */
+	submissionAttachments(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): readonly SubmissionAttachmentControl[] {
+		if (!(target.channels as readonly PluginSubmissionChannel[]).includes(channel)) return [];
+		const frozen = copyPluginSubmissionTarget(target), controls: SubmissionAttachmentControl[] = [];
+		for (const life of this.lives.values()) {
+			if (!this.current(life)) continue;
+			for (const owner of life.submissionAttachments.values()) {
+				try {
+					const state = preparePluginSubmissionAttachmentState(owner.definition.state(frozen, channel));
+					this.submissionPredicateErrors.delete(owner);
+					if (!state || (!state.options.length && !state.attached)) continue;
+					const invoke = (run: () => void | Promise<void>) => {
+						if (!owner.isCurrent()) return;
+						try { void Promise.resolve(run()).catch(error => owner.report(error)); } catch (error) { owner.report(error); }
+					};
+					controls.push({ key: `${owner.pluginId}:${owner.definition.id}`, label: owner.definition.label, ...(owner.definition.icon !== undefined ? { icon: owner.definition.icon } : {}), state,
+						select: optionId => invoke(() => owner.definition.select(frozen, channel, optionId)),
+						remove: () => invoke(() => owner.definition.remove(frozen, channel)) });
+				} catch (error) {
+					if (this.submissionPredicateErrors.get(owner) !== message(error)) {
+						this.submissionPredicateErrors.set(owner, message(error));
+						queueMicrotask(() => { if (owner.isCurrent()) owner.report(error); });
+					}
+				}
+			}
+		}
+		return controls;
 	}
 	getCodeBlock(language: string): CodeBlockRegistration | undefined {
 		for (const life of this.lives.values()) {

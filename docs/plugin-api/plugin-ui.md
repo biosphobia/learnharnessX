@@ -18,6 +18,7 @@
 - [PluginMenuProps](#pluginmenuprops)
 - [PluginModelPickerProps](#pluginmodelpickerprops)
 - [PluginModelValue](#pluginmodelvalue)
+- [PluginSessionPanelProps](#pluginsessionpanelprops)
 - [PluginSettingsRow](#pluginsettingsrow)
 - [PluginSettingsRowBase](#pluginsettingsrowbase) — supporting declaration
 - [PluginSettingsSchema](#pluginsettingsschema)
@@ -687,6 +688,54 @@ provider: string;
 id: string;
 ```
 
+## PluginSessionPanelProps
+
+Public SDK type, exported as `PluginSessionPanelProps`. Import with `import type`; the SDK has no runtime exports.
+
+A resizable pane beside one native session, not an overlay: the session stays
+readable, scrollable and interactive while the pane is open. The host owns the
+layout (side by side in wide windows, stacked in tall ones, a full-page sheet at
+phone width), the draggable divider, the full-size toggle and the close button.
+User close notifies onClose; abort/programmatic disposal only cleans up.
+
+```ts
+export interface PluginSessionPanelProps {
+    title: string;
+    content: PluginUiContent;
+    onClose?: () => void | Promise<void>;
+}
+```
+
+**Related types:** [PluginUiContent](plugin-ui.md#pluginuicontent).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [title](#pluginsessionpanelprops-title)
+- [content](#pluginsessionpanelprops-content)
+- [onClose](#pluginsessionpanelprops-onclose)
+
+### PluginSessionPanelProps title
+
+Accessible name only; visible headings belong to plugin content.
+
+```ts
+title: string;
+```
+
+### PluginSessionPanelProps content
+
+```ts
+content: PluginUiContent;
+```
+
+### PluginSessionPanelProps onClose
+
+```ts
+onClose?: () => void | Promise<void>;
+```
+
+**Returns:** `void \| Promise<void>`.
+
 ## PluginSettingsRow
 
 Public SDK type, exported as `PluginSettingsRow`. Import with `import type`; the SDK has no runtime exports.
@@ -1070,10 +1119,11 @@ export interface PluginUi {
     openDialog(props: PluginDialogProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginDialogProps>;
     openSurface(props: PluginSurfaceProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSurfaceProps>;
     openSurface(target: PluginSurfaceTarget, props: PluginSurfaceProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSurfaceProps>;
+    openSessionPanel(target: PluginSurfaceTarget, props: PluginSessionPanelProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSessionPanelProps>;
 }
 ```
 
-**Related types:** [PluginBadgeProps](plugin-ui.md#pluginbadgeprops), [PluginButtonProps](plugin-ui.md#pluginbuttonprops), [PluginComposerProps](plugin-ui.md#plugincomposerprops), [PluginDialogProps](plugin-ui.md#plugindialogprops), [PluginDictationHandle](plugin-ui.md#plugindictationhandle), [PluginDictationProps](plugin-ui.md#plugindictationprops), [PluginKnowledgePickerProps](plugin-ui.md#pluginknowledgepickerprops), [PluginMarkdownProps](plugin-ui.md#pluginmarkdownprops), [PluginMenuProps](plugin-ui.md#pluginmenuprops), [PluginModelPickerProps](plugin-ui.md#pluginmodelpickerprops), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginStandardComposerProps](plugin-ui.md#pluginstandardcomposerprops), [PluginSurfaceProps](plugin-ui.md#pluginsurfaceprops), [PluginSurfaceTarget](plugin-ui.md#pluginsurfacetarget), [PluginThinkingPickerProps](plugin-ui.md#pluginthinkingpickerprops), [PluginTreeProps](plugin-tree.md#plugintreeprops), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [PluginWidgetOptions](plugin-ui.md#pluginwidgetoptions), [PluginWorkerResultProps](plugin-ui.md#pluginworkerresultprops).
+**Related types:** [PluginBadgeProps](plugin-ui.md#pluginbadgeprops), [PluginButtonProps](plugin-ui.md#pluginbuttonprops), [PluginComposerProps](plugin-ui.md#plugincomposerprops), [PluginDialogProps](plugin-ui.md#plugindialogprops), [PluginDictationHandle](plugin-ui.md#plugindictationhandle), [PluginDictationProps](plugin-ui.md#plugindictationprops), [PluginKnowledgePickerProps](plugin-ui.md#pluginknowledgepickerprops), [PluginMarkdownProps](plugin-ui.md#pluginmarkdownprops), [PluginMenuProps](plugin-ui.md#pluginmenuprops), [PluginModelPickerProps](plugin-ui.md#pluginmodelpickerprops), [PluginSessionPanelProps](plugin-ui.md#pluginsessionpanelprops), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginStandardComposerProps](plugin-ui.md#pluginstandardcomposerprops), [PluginSurfaceProps](plugin-ui.md#pluginsurfaceprops), [PluginSurfaceTarget](plugin-ui.md#pluginsurfacetarget), [PluginThinkingPickerProps](plugin-ui.md#pluginthinkingpickerprops), [PluginTreeProps](plugin-tree.md#plugintreeprops), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [PluginWidgetOptions](plugin-ui.md#pluginwidgetoptions), [PluginWorkerResultProps](plugin-ui.md#pluginworkerresultprops).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -1092,6 +1142,7 @@ export interface PluginUi {
 - [openMenu](#pluginui-openmenu)
 - [openDialog](#pluginui-opendialog)
 - [openSurface](#pluginui-opensurface) — 2 signatures/variants
+- [openSessionPanel](#pluginui-opensessionpanel)
 
 ### PluginUi mountModelPicker
 
@@ -1375,6 +1426,26 @@ openSurface(target: PluginSurfaceTarget, props: PluginSurfaceProps, options: Plu
 | `options` | `PluginWidgetOptions` |
 
 **Returns:** `PluginWidgetHandle<PluginSurfaceProps>`.
+
+### PluginUi openSessionPanel
+
+Open a pane beside the native session a target identifies; returns its handle.
+Only session targets can host one, and a session shows one pane at a time:
+opening another closes the earlier pane and notifies its onClose. Missing or
+expired targets throw unless the signal is already aborted; leaving the
+session disposes the pane. Content fills the pane and owns its own scrolling.
+
+```ts
+openSessionPanel(target: PluginSurfaceTarget, props: PluginSessionPanelProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSessionPanelProps>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `target` | `PluginSurfaceTarget` |
+| `props` | `PluginSessionPanelProps` |
+| `options` | `PluginWidgetOptions` |
+
+**Returns:** `PluginWidgetHandle<PluginSessionPanelProps>`.
 
 ## PluginUiCallback
 

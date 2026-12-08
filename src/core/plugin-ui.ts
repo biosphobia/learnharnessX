@@ -126,6 +126,17 @@ export interface PluginSurfaceProps {
 	content: PluginUiContent;
 	onClose?: () => void | Promise<void>;
 }
+/** A resizable pane beside one native session, not an overlay: the session stays
+ * readable, scrollable and interactive while the pane is open. The host owns the
+ * layout (side by side in wide windows, stacked in tall ones, a full-page sheet at
+ * phone width), the draggable divider, the full-size toggle and the close button.
+ * User close notifies onClose; abort/programmatic disposal only cleans up. */
+export interface PluginSessionPanelProps {
+	/** Accessible name only; visible headings belong to plugin content. */
+	title: string;
+	content: PluginUiContent;
+	onClose?: () => void | Promise<void>;
+}
 /** Modal content with host close/focus handling and no visible host title row.
  * User close notifies onClose, not an async veto; disposal/abort only cleans up. */
 export interface PluginDialogProps {
@@ -229,4 +240,10 @@ export interface PluginUi {
 	 * not revive on re-entry. Missing/expired targets throw unless already aborted;
 	 * covered bodies stay mounted, with host-owned stacking/interaction/focus. */
 	openSurface(target: PluginSurfaceTarget, props: PluginSurfaceProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSurfaceProps>;
+	/** Open a pane beside the native session a target identifies; returns its handle.
+	 * Only session targets can host one, and a session shows one pane at a time:
+	 * opening another closes the earlier pane and notifies its onClose. Missing or
+	 * expired targets throw unless the signal is already aborted; leaving the
+	 * session disposes the pane. Content fills the pane and owns its own scrolling. */
+	openSessionPanel(target: PluginSurfaceTarget, props: PluginSessionPanelProps, options: PluginWidgetOptions): PluginWidgetHandle<PluginSessionPanelProps>;
 }

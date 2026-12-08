@@ -69,6 +69,38 @@ export interface PluginSubmissionInterceptor {
 	hasPendingInput?(target: PluginSubmissionTarget): boolean;
 	intercept(input: PluginSubmission, context: PluginSubmissionContext): PluginSubmission | null | void | Promise<PluginSubmission | null | void>;
 }
+/** One choice in an attach control's menu. */
+export interface PluginSubmissionAttachmentOption {
+	id: string;
+	label: string;
+	disabled?: boolean;
+}
+/** What an attach control shows for one learner field right now. */
+export interface PluginSubmissionAttachmentState {
+	/** Menu choices; a single choice is invoked directly by the button. */
+	readonly options: readonly PluginSubmissionAttachmentOption[];
+	/** Present while something is attached to this field: the host shows its
+	 * thumbnail and a remove button. `preview` is a `data:image/…` URL. */
+	readonly attached?: { readonly label: string; readonly preview?: string };
+}
+/** A host-rendered attach control beside each free-text learner field. The plugin
+ * owns what is attached and adds it in its submission interceptor; the host only
+ * draws the button, menu and thumbnail. Nothing is sent by registering one. */
+export interface PluginSubmissionAttachment {
+	id: string;
+	/** Button text and accessible name, e.g. "Attach board". */
+	label: string;
+	/** Trusted plugin SVG markup, rendered decoratively before the label. */
+	icon?: string;
+	/** Synchronous and side-effect-free; called during render for one field (a
+	 * target plus one of its channels). Return undefined to show no control there.
+	 * Call refreshSubmissions() when the answer changes. */
+	state(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): PluginSubmissionAttachmentState | undefined;
+	/** The learner picked a menu choice for this field. */
+	select(target: PluginSubmissionTarget, channel: PluginSubmissionChannel, optionId: string): void | Promise<void>;
+	/** The learner removed this field's attachment. */
+	remove(target: PluginSubmissionTarget, channel: PluginSubmissionChannel): void | Promise<void>;
+}
 
 const identifier = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageMimeTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -200,6 +232,37 @@ export function preparePluginSubmissionInterceptor(definition: PluginSubmissionI
 	if (item.priority !== undefined && (typeof item.priority !== "number" || !Number.isFinite(item.priority) || !Number.isInteger(item.priority))) throw new Error("Submission interceptor priority must be a finite integer");
 	if (typeof item.intercept !== "function" || (item.hasPendingInput !== undefined && typeof item.hasPendingInput !== "function")) throw new Error("Invalid submission interceptor callbacks");
 	return Object.freeze({ id: definition.id, priority: definition.priority ?? 0, intercept: definition.intercept, ...(definition.hasPendingInput ? { hasPendingInput: definition.hasPendingInput } : {}) });
+}
+/** Capture validated callbacks without freezing a plugin-owned definition. */
+export function preparePluginSubmissionAttachment(definition: PluginSubmissionAttachment): Readonly<PluginSubmissionAttachment> {
+	const item = object(definition);
+	if (typeof item.id !== "string" || !identifier.test(item.id)) throw new Error("Invalid submission attachment id");
+	if (typeof item.label !== "string" || !item.label.trim()) throw new Error("A submission attachment needs a label");
+	if (item.icon !== undefined && typeof item.icon !== "string") throw new Error("Submission attachment icon must be SVG markup");
+	if (typeof item.state !== "function" || typeof item.select !== "function" || typeof item.remove !== "function") throw new Error("Invalid submission attachment callbacks");
+	return Object.freeze({ id: definition.id, label: definition.label, ...(definition.icon !== undefined ? { icon: definition.icon } : {}),
+		state: definition.state.bind(definition), select: definition.select.bind(definition), remove: definition.remove.bind(definition) });
+}
+/** Validate one render-time answer; a malformed state shows no control. */
+export function preparePluginSubmissionAttachmentState(value: unknown): PluginSubmissionAttachmentState | undefined {
+	if (value === undefined) return undefined;
+	const item = object(value);
+	if (!Array.isArray(item.options)) throw new Error("Submission attachment options must be an array");
+	const ids = new Set<string>();
+	const options = item.options.map((entry: unknown) => {
+		const option = object(entry);
+		if (typeof option.id !== "string" || !option.id || ids.has(option.id) || typeof option.label !== "string" || !option.label.trim()) throw new Error("Submission attachment options need unique ids and labels");
+		ids.add(option.id);
+		return Object.freeze({ id: option.id, label: option.label, ...(option.disabled === true ? { disabled: true } : {}) });
+	});
+	let attached: PluginSubmissionAttachmentState["attached"];
+	if (item.attached !== undefined) {
+		const current = object(item.attached);
+		if (typeof current.label !== "string" || !current.label.trim()) throw new Error("An attached submission item needs a label");
+		if (current.preview !== undefined && (typeof current.preview !== "string" || !current.preview.startsWith("data:image/"))) throw new Error("A submission attachment preview must be an image data URL");
+		attached = Object.freeze({ label: current.label, ...(current.preview !== undefined ? { preview: current.preview as string } : {}) });
+	}
+	return Object.freeze({ options: Object.freeze(options), ...(attached ? { attached } : {}) });
 }
 export function comparePluginSubmissionInterceptors(left: { pluginId: string; definition: PluginSubmissionInterceptor }, right: { pluginId: string; definition: PluginSubmissionInterceptor }): number {
 	const priority = (right.definition.priority ?? 0) - (left.definition.priority ?? 0);
