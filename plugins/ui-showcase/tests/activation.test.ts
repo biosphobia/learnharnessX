@@ -23,10 +23,11 @@ test("activation explicitly registers gallery sidebar and teaching/practice-only
   try {
     const f = registrationContext(fixture.ui), dispose = activate(f.context);
     assert.deepEqual(f.views.map(view => view.id), ["gallery"]);
-    assert.deepEqual(f.actions.map(action => action.id), ["open-gallery", "open-surface"]);
+    assert.deepEqual(f.actions.map(action => action.id), ["open-gallery", "open-surface", "open-panel"]);
     assert.deepEqual(f.placements, [
       { id: "gallery-sidebar", actionId: "open-gallery", location: "sidebar" },
       { id: "surface-topbar", actionId: "open-surface", location: "top-bar", sessions: ["teaching", "practice"] },
+      { id: "panel-topbar", actionId: "open-panel", location: "top-bar", sessions: ["teaching", "practice"] },
     ]);
     await f.actions[0]!.run({ placement: "sidebar", surface: "sidebar" });
     assert.deepEqual(f.opened, ["gallery"]);
@@ -47,7 +48,7 @@ test("activation explicitly registers gallery sidebar and teaching/practice-only
     }
     assert.equal(fixture.records.filter(record => record.method === "openSurface").length, 2);
     f.controller.abort(); dispose(); dispose();
-    assert.equal(f.disposed.length, 5); assert.equal(new Set(f.disposed).size, 5);
+    assert.equal(f.disposed.length, 7); assert.equal(new Set(f.disposed).size, 7);
     assert.ok(fixture.records.every(record => record.disposed === 1));
   } finally { fixture.restore(); }
 });
@@ -123,7 +124,7 @@ test("every required capability fails closed with no partial registrations or fa
 });
 
 test("Tree and Badge are required current-feature capabilities, never optional fallbacks", () => {
-  assert.equal(REQUIRED_UI_METHODS.length, 15);
+  assert.equal(REQUIRED_UI_METHODS.length, 16);
   assert.ok(REQUIRED_UI_METHODS.includes("mountBadge"));
   assert.ok(REQUIRED_UI_METHODS.includes("mountTree"));
   const ui = Object.fromEntries(REQUIRED_UI_METHODS.filter(method => method !== "mountTree").map(method => [method, () => {}])) as unknown as PluginUi;

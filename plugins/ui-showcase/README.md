@@ -1,16 +1,16 @@
 # UI Showcase
 
 A runnable **Community developer gallery**, not a Core plugin. This frontend-only
-LearnHarness plugin demonstrates **all 15 public `ctx.ui` methods** across **12 families**
+LearnHarness plugin demonstrates **all 16 public `ctx.ui` methods**: 15 across **12 families**
 in one scrollable, host-themed view, including page-body and explicit native-target
-surfaces. It has no backend, runtime dependencies, storage, workers or model generation.
+surfaces, plus a session pane opened from the session top bar. It has no backend, runtime dependencies, storage, workers or model generation.
 
 ## Requirements
 
 - A matching LearnHarness host with the public Tree, Markdown, knowledge-picker and
   surface APIs, including targetless `openSurface(surface, { signal })`.
 - Manifest API version **1** and the declared minimum app version are necessary but
-  do not prove individual capabilities exist. Activation checks all 15 UI methods and
+  do not prove individual capabilities exist. Activation checks all 16 UI methods and
   required registrations and fails with an explicit missing-capability error; there
   is no copied or hand-rolled fallback. The presence of `openSurface` alone does not
   establish support for its targetless overload.
@@ -66,6 +66,7 @@ synthetic learning profile for development, not real installed plugins or record
 - **Start async example** returns an actually pending callback Promise. **Complete async example** resolves it. The host button does not automatically show a pending or disabled style while that Promise awaits; the pending readout and completion control are local to this demo. Reset, navigation or plugin disable also releases the pending Promise; no timer is used.
 - In **Surfaces**, choose **Open surface** to call `ctx.ui.openSurface(surface, { signal })` directly from the gallery. This captures its active page boundary once; no native-session target is required or invented. The targetless overload also supports native chat, Home and New Draft. Leaving/hiding the owning page aborts the surface; returning creates a new boundary, not a restored surface.
 - In an actual teaching or practice session, choose **UI Showcase surface** in its native top bar. It passes the actual opaque `context.surfaceTarget` to `openSurface(target, surface, { signal })`. The top-bar button toggles that page's showcase surface: click again to close it and its nested examples, rather than stacking another copy. X/Escape also close it; the next click opens fresh. Navigation retires the page target, so returning starts fresh. **Open nested surface** stacks intentionally, retaining parent text and menu/dialog examples. Dialog/surface titles are accessible names, not automatic visible heading rows. The quiet X floats above scrolling content without consuming layout space; plugins own headings and bottom actions. The host owns Escape routing and focus behavior.
+- In the same top bar, choose **UI Showcase pane** to call `ctx.ui.openSessionPanel(context.surfaceTarget, panel, { signal })`. Unlike a surface, the pane sits beside the session, which stays readable and interactive: side by side in a wide window, stacked in a tall one, a full-page sheet at phone width. The host draws the divider, the full-page toggle and the close button; a session shows one pane at a time. Click the action again to close it.
 - Surfaces cover only the page body; native/plugin top bars and sidebar remain usable. Home/New Draft preserve only their floating sidebar toggle and window chrome; graph controls/composer remain mounted but covered/inactive. Dialogs and Settings always stay in front, even if a surface is requested while a dialog is open. The surface belongs to its page, not the modal opener, and cannot gain focus/Escape eligibility through that opener; it can be revealed after the dialog closes only if its caller signal stays live.
 - Switch **Dimmed background** / **Opaque background** in the surface example. These call the public `background: "dimmed" | "opaque"` option; Reset restores the dimmed, translucent/blurred default without remounting the surface. The example content does not paint an opaque layer over the chosen treatment.
 - **Directory / tree** is a small synthetic fixture rendered by `mountTree`, not a source-management view. Both folders start expanded. The same **Shared item** has a distinct occurrence key in each folder; selection is independent, including parent rows, and never cascades. **Enable selection** shows host checkboxes; **Disable selection** hides them without clearing values. Click a row for the host's arrow/row navigation and use Space for an enabled host checkbox. The **Directory draft** input keeps its editing keys; its local value survives collapse/re-expand through a stable content factory. Reset clears selection and draft and expands both folders without changing siblings. The compact **Kind**/**State** columns are host-rendered; the caller owns the horizontal scroller and 36rem minimum width, not a responsive layout engine. Nothing is persisted.
@@ -153,7 +154,7 @@ installer or cross-platform acceptance.
 ## Source reading route
 
 - [`src/main.ts`](src/main.ts): capability checks and sidebar/native top-bar registrations.
-- [`src/gallery.ts`](src/gallery.ts): `mountGallery` and `FAMILY_IDS`; start here for the 15 UI methods.
+- [`src/gallery.ts`](src/gallery.ts): `mountGallery` and `FAMILY_IDS`; start here for the 15 gallery UI methods.
 - [`src/surfaces.ts`](src/surfaces.ts): page-body/native-target surfaces, menus/dialogs and nested ownership.
 - [`src/tree.ts`](src/tree.ts): controlled synthetic directory, independent selection and rich drafts.
 - [`src/dom.ts`](src/dom.ts): plugin-owned layout/readouts and scoped cleanup.
