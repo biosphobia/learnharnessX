@@ -66,3 +66,6 @@ export { claudeCodeInstallationResponse } from "./claude-code.ts";
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+// Sync between a hosted server and the device apps (docs/sync.md).
+export { syncRuntime } from "./sync/runtime.ts";
+export { syncControlStatus, syncControlAction, syncHubResponse } from "./sync/control.ts";

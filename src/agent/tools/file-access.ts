@@ -32,6 +32,22 @@ export function fileAccessPolicy(): FileAccessPolicy {
 	return policy;
 }
 
+/** Sync's path seam (docs/sync.md): a file attached on another device keeps
+ * its original absolute path in the message, and sync stores a copy under
+ * this device's attachments folder. The server registers a lookup from the
+ * path as written to that copy; the file tools consult it only for a path
+ * that does not exist here, and the copy passes the same checks as any
+ * other path. globalThis-backed: every module entry must see the one lookup. */
+type SourcePathAlias = (requested: string) => string | null;
+const aliasHolder = globalThis as typeof globalThis & { __lhSourcePathAlias?: SourcePathAlias };
+
+export function setSourcePathAlias(alias: SourcePathAlias | undefined): void { aliasHolder.__lhSourcePathAlias = alias; }
+
+export function sourcePathAlias(requested: string): string | null {
+	try { return aliasHolder.__lhSourcePathAlias?.(requested) ?? null; }
+	catch { return null; }
+}
+
 /** Comparison only: preserve the accepted #421 Windows namespace/ADS
  * semantics. The returned spelling is never used for opening a file. */
 export function comparisonPath(absolute: string): string {
