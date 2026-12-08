@@ -5,11 +5,15 @@ import { FileSymlinkIcon, XIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { appendToPrimaryInput } from "@/components/dictation";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
+import { UPLOADING_NOTICE, uploadAttachments } from "@/components/attachment-upload";
+import { isHostedMode } from "@/components/host-platform";
 
 export const BROWSER_NOTICE = "Local file paths can only be attached in the desktop app. You can paste a full path instead.";
 
 /** The content area only: the sidebar is deliberately outside this zone.
- * Existing files stay where they are; only quoted path strings enter drafts. */
+ * Existing files stay where they are; only quoted path strings enter drafts.
+ * Hosted mode (no local paths): dropped files are uploaded and the stored
+ * copies' paths enter the draft the same way. */
 export function FilePathDropZone({ children, className, onContentRoot }: {
 	children: React.ReactNode;
 	className?: string;
@@ -68,6 +72,30 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 				event.stopPropagation();
 				clearDrag();
 				const resolve = window.lh?.getPathForFile;
+				const zone = event.currentTarget;
+				/** A focused path editor in this zone takes the paths at its caret; else the primary input. */
+				const insert = (paths: string[]): boolean => {
+					const focused = document.activeElement?.closest<HTMLElement>("[data-file-path-input]");
+					if (focused && zone.contains(focused)) {
+						focused.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+						return true;
+					}
+					return appendToPrimaryInput(paths.map(quoteFilePath).join(" "));
+				};
+				if (!resolve && isHostedMode()) {
+					// Folders cannot be uploaded; only the dropped files are sent.
+					const entries = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
+					const files = Array.from(event.dataTransfer.files).filter((_, index) => {
+						try { return entries[index]?.webkitGetAsEntry?.()?.isDirectory !== true; } catch { return true; }
+					});
+					if (files.length === 0) { setNotice("Folders cannot be uploaded. Drop files instead."); return; }
+					setNotice(UPLOADING_NOTICE);
+					void uploadAttachments(files).then(({ paths, problems }) => {
+						if (paths.length > 0 && !insert(paths)) { setNotice("Open a chat to attach file paths."); return; }
+						setNotice(problems.join(" "));
+					});
+					return;
+				}
 				if (!resolve) { setNotice(BROWSER_NOTICE); return; }
 				// Inspect only the dropped item's type, never traverse its entries.
 				// Positively known directories get a durable trailing separator.
@@ -89,10 +117,7 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 					setNotice("No local file paths were available. Drop existing files or folders from your computer.");
 					return;
 				}
-				const focused = document.activeElement?.closest<HTMLElement>("[data-file-path-input]");
-				if (focused && event.currentTarget.contains(focused)) {
-					focused.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
-				} else if (!appendToPrimaryInput(paths.map(quoteFilePath).join(" "))) {
+				if (!insert(paths)) {
 					setNotice("Open a chat to attach file paths.");
 					return;
 				}
@@ -104,7 +129,7 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 				<div data-testid="file-path-drop-indicator" className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 p-6 text-center backdrop-blur-sm">
 					<div className="flex max-w-md flex-col items-center gap-3">
 						<FileSymlinkIcon className="size-8 text-primary" aria-hidden />
-						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : BROWSER_NOTICE}</span>
+						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : isHostedMode() ? "Drop to upload and attach" : BROWSER_NOTICE}</span>
 					</div>
 				</div>
 			)}

@@ -785,6 +785,19 @@ body {
 	top: max(2.75rem, calc(44px / var(--lh-zoom)));
 }
 
+/* Hosted mode (docs/hosting.md), keyed off <html data-lh-hosted> which only a
+   hosted server renders. Its pages ask for viewport-fit=cover so the Home
+   Screen app fills the display; the shell then stays clear of the status bar,
+   rounded corners and home indicator. Every full-height surface is sized with
+   h-dvh, so those shrink together. The insets are 0 in an ordinary browser
+   window, where none of this changes anything. */
+html[data-lh-hosted] body {
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+html[data-lh-hosted] .h-dvh {
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
 /* Plugin action lists scroll without adding visible chrome to the graph rail. */
 .lh-plugin-scroll {
 	scrollbar-width: none;
