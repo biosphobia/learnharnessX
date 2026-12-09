@@ -2,6 +2,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
 import { providerEventObserver } from "./provider-events.ts";
+import { EmptyReplyCapture } from "./empty-replies.ts";
 import {
 	createAssistantMessageEventStream,
 	type AssistantMessageEvent,
@@ -277,7 +278,7 @@ export const EMPTY_REPLY_ERROR = "The model finished without a reply. Press Retr
  * event: every later event carries the full partial message, so consumers
  * simply see the reply begin again.
  */
-function guardEmptyLengthStream(streamFn: StreamFunction, beforeRepeat?: () => void): StreamFunction {
+function guardEmptyLengthStream(streamFn: StreamFunction, beforeRepeat?: () => void, origin?: { chatId?: string; agent?: string }): StreamFunction {
 	return (model, context, options) => {
 		const output = createAssistantMessageEventStream();
 		const failure = (reason: "error" | "aborted", errorMessage: string): AssistantMessage => ({
@@ -299,8 +300,23 @@ function guardEmptyLengthStream(streamFn: StreamFunction, beforeRepeat?: () => v
 			timestamp: Date.now(),
 		});
 		/** Settle one finished response; true means "ask once more". */
+		let capture = new EmptyReplyCapture();
+		// The raw request and stream events of each attempt, kept only if its reply turns out empty (empty-replies.ts).
+		const observed: typeof options = {
+			...options,
+			onPayload: async (raw, payloadModel) => {
+				const replacement = await options?.onPayload?.(raw, payloadModel);
+				capture.request(replacement === undefined ? raw : replacement);
+				return replacement;
+			},
+			onProviderStreamEvent: async (raw, eventModel) => {
+				capture.event(raw);
+				await options?.onProviderStreamEvent?.(raw, eventModel);
+			},
+		};
 		const finish = (message: AssistantMessage, done: Extract<AssistantMessageEvent, { type: "done" }> | undefined, secondAttempt: boolean): boolean => {
 			if (isEmptyStopResponse(message)) {
+				capture.keep({ ...origin, provider: model.provider, model: model.id, attempt: secondAttempt ? 2 : 1, stopReason: message.stopReason, content: message.content.map((block) => block.type) });
 				if (!secondAttempt && !options?.signal?.aborted) return true;
 				output.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: EMPTY_REPLY_ERROR } });
 				return false;
@@ -315,8 +331,8 @@ function guardEmptyLengthStream(streamFn: StreamFunction, beforeRepeat?: () => v
 			let terminal = false;
 			try {
 				for (let attempt = 0; attempt < 2; attempt++) {
-					if (attempt > 0) beforeRepeat?.();
-					const source = await streamFn(model, context, options);
+					if (attempt > 0) { beforeRepeat?.(); capture = new EmptyReplyCapture(); }
+					const source = await streamFn(model, context, observed);
 					let again = false;
 					let ended = false;
 					for await (const event of source) {
@@ -401,7 +417,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			tools: contributions ? [...builtinTools, ...contributions.tools, ...(questionLedger?.tools ?? []), ...problemTools] : builtinTools,
 			messages: opts.messages ?? [],
 		},
-		streamFn: guardEmptyLengthStream(engine.streamFn, () => opts.requestCycle?.repeatRequest()),
+		streamFn: guardEmptyLengthStream(engine.streamFn, () => opts.requestCycle?.repeatRequest(), { chatId: opts.chatId, agent: kind }),
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.

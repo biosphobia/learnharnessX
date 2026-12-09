@@ -395,6 +395,8 @@ describe("replies that finish with nothing to show", () => {
 		const afterFirst = chatStore.getChat(chat.id)!.messages;
 		const failed = afterFirst.at(-1);
 		assert.equal(contexts.length, 2, "no third silent request");
+		const recorded = fs.readFileSync(path.join(process.env.LH_DATA_DIR!, "debug", "empty-replies.jsonl"), "utf-8").trim().split("\n").map((line) => JSON.parse(line));
+		assert.deepEqual(recorded.filter((line) => line.info.chatId === chat.id).map((line) => [line.info.attempt, line.info.content]), [[1, ["thinking"]], [2, ["thinking"]]], "both empty replies are recorded for diagnostics");
 		assert.equal(failed?.role, "assistant");
 		assert.equal(failed.stopReason, "error");
 		assert.equal(failed.errorMessage, "The model finished without a reply. Press Retry, or send a message to continue.");
