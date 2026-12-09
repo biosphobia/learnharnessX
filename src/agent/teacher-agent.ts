@@ -4,6 +4,7 @@ import { invalidInputResult, questionResult } from "./tool-execute.ts";
 import { providerEventObserver } from "./provider-events.ts";
 import {
 	createAssistantMessageEventStream,
+	type AssistantMessageEvent,
 	type Api,
 	type AssistantMessage,
 	type Model,
@@ -248,65 +249,99 @@ function normalizeEmptyLengthResponse(message: AssistantMessage, model: Model<Ap
 	};
 }
 
+function isEmptyStopResponse(message: AssistantMessage): boolean {
+	if (message.stopReason !== "stop") return false;
+	return !message.content.some(
+		(block) =>
+			block.type === "toolCall" ||
+			(block.type === "text" && block.text.trim().length > 0),
+	);
+}
+
+export const EMPTY_REPLY_ERROR = "The model finished without a reply. Press Retry, or send a message to continue.";
+
 /**
- * Guard foreground turns against silent empty length-truncated responses
- * (issue #642): when a model spends its entire output budget on thinking
- * (or emits no visible text and no tool calls) and stops with `length`,
- * surface it as a retryable provider error instead of ending the turn
- * silently. Partial visible text and truncated tool calls pass through
- * untouched (pi-agent-core handles truncated tool calls via error results).
+ * Guard foreground turns against responses that end with nothing to show.
+ *
+ * - `length` with no visible text and no tool call (issue #642: the whole
+ *   output budget went to thinking) becomes a retryable provider error.
+ * - `stop` with no visible text and no tool call (a completed response that
+ *   holds only reasoning, or nothing) would end the turn silently and leave
+ *   the lesson idle. The request is made once more; if that reply is empty
+ *   too, it becomes a retryable provider error.
+ *
+ * Partial visible text and truncated tool calls pass through untouched
+ * (pi-agent-core handles truncated tool calls via error results).
+ *
+ * The second attempt streams into the same output without its `start`
+ * event: every later event carries the full partial message, so consumers
+ * simply see the reply begin again.
  */
-function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
+function guardEmptyLengthStream(streamFn: StreamFunction, beforeRepeat?: () => void): StreamFunction {
 	return (model, context, options) => {
-		const source = streamFn(model, context, options);
 		const output = createAssistantMessageEventStream();
+		const failure = (reason: "error" | "aborted", errorMessage: string): AssistantMessage => ({
+			role: "assistant",
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			content: [],
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: reason,
+			errorMessage,
+			timestamp: Date.now(),
+		});
+		/** Settle one finished response; true means "ask once more". */
+		const finish = (message: AssistantMessage, done: Extract<AssistantMessageEvent, { type: "done" }> | undefined, secondAttempt: boolean): boolean => {
+			if (isEmptyStopResponse(message)) {
+				if (!secondAttempt && !options?.signal?.aborted) return true;
+				output.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: EMPTY_REPLY_ERROR } });
+				return false;
+			}
+			const normalized = normalizeEmptyLengthResponse(message, model);
+			if (normalized !== message) output.push({ type: "error", reason: "error", error: normalized });
+			else if (done) output.push(done);
+			else output.end(message);
+			return false;
+		};
 		void (async () => {
 			let terminal = false;
 			try {
-				for await (const event of source) {
-					if (event.type === "done") {
-						terminal = true;
-						const normalized = normalizeEmptyLengthResponse(event.message, model);
-						output.push(
-							normalized === event.message
-								? event
-								: { type: "error", reason: "error", error: normalized },
-						);
-					} else {
-						if (event.type === "error") terminal = true;
-						output.push(event);
+				for (let attempt = 0; attempt < 2; attempt++) {
+					if (attempt > 0) beforeRepeat?.();
+					const source = await streamFn(model, context, options);
+					let again = false;
+					let ended = false;
+					for await (const event of source) {
+						if (event.type === "done") {
+							ended = true;
+							again = finish(event.message, event, attempt > 0);
+							if (!again) terminal = true;
+						} else if (event.type === "error") {
+							ended = true;
+							terminal = true;
+							output.push(event);
+						} else if (!(attempt > 0 && event.type === "start")) {
+							output.push(event);
+						}
 					}
-				}
-				if (!terminal) {
-					const final = await source.result();
-					output.end(normalizeEmptyLengthResponse(final, model));
-					return;
+					if (!ended) {
+						again = finish(await source.result(), undefined, attempt > 0);
+						if (!again) terminal = true;
+					}
+					if (!again) break;
 				}
 			} catch (err) {
 				if (!terminal) {
 					const reason = options?.signal?.aborted ? "aborted" : "error";
-					output.push({
-						type: "error",
-						reason,
-						error: {
-							role: "assistant",
-							api: model.api,
-							provider: model.provider,
-							model: model.id,
-							content: [],
-							usage: {
-								input: 0,
-								output: 0,
-								cacheRead: 0,
-								cacheWrite: 0,
-								totalTokens: 0,
-								cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-							},
-							stopReason: reason,
-							errorMessage: err instanceof Error ? err.message : String(err),
-							timestamp: Date.now(),
-						},
-					});
+					output.push({ type: "error", reason, error: failure(reason, err instanceof Error ? err.message : String(err)) });
 				}
 			} finally {
 				output.end();
@@ -366,7 +401,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			tools: contributions ? [...builtinTools, ...contributions.tools, ...(questionLedger?.tools ?? []), ...problemTools] : builtinTools,
 			messages: opts.messages ?? [],
 		},
-		streamFn: guardEmptyLengthStream(engine.streamFn),
+		streamFn: guardEmptyLengthStream(engine.streamFn, () => opts.requestCycle?.repeatRequest()),
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.

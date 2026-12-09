@@ -269,12 +269,10 @@ describe("empty length-truncated foreground turns (issue #642)", () => {
 		assert.equal(new SessionModel({ chatId: chat.id, initialMessages: messages }).getState().error, null);
 	});
 
-	for (const stopReason of ["stop", "error", "aborted"] as const) {
+	// An empty `stop` is no longer left alone: see "replies that finish with nothing to show" below.
+	for (const stopReason of ["error", "aborted"] as const) {
 		it(`leaves an empty ${stopReason} response unchanged`, async () => {
-			const final = fauxAssistantMessage([], {
-				stopReason,
-				...(stopReason !== "stop" ? { errorMessage: `Fixture ${stopReason}` } : {}),
-			});
+			const final = fauxAssistantMessage([], { stopReason, errorMessage: `Fixture ${stopReason}` });
 			const { engine } = scripted([() => final]);
 			const chat = createConfiguredChat(`Test: empty ${stopReason} response`);
 
@@ -352,5 +350,70 @@ describe("empty length-truncated foreground turns (issue #642)", () => {
 		assert.deepEqual(contexts.at(-1), ["user", "assistant", "toolResult"]);
 		assert.equal(endsInFailedTurn(chatStore.getChat(chat.id)!.messages), false);
 		assert.match(JSON.stringify(chatStore.getChat(chat.id)!.messages.at(-1)), /Finished after retry/);
+	});
+});
+
+describe("replies that finish with nothing to show", () => {
+	it("asks once more when a completed reply holds only thinking, and the lesson continues", async () => {
+		const { engine, contexts } = scripted([
+			() => fauxAssistantMessage([fauxThinking("Considered the answer and stopped.")]),
+			() => fauxAssistantMessage([fauxText("Right. Next, the variance.")]),
+		]);
+		const chat = createConfiguredChat("Test: thinking-only stop");
+
+		assert.equal((await turn(engine, chat.id, { type: "text", text: "continue the lesson" })).status, 200);
+		const messages = chatStore.getChat(chat.id)!.messages;
+		assert.equal(contexts.length, 2, "exactly one repeat request");
+		assert.deepEqual(contexts[1], contexts[0], "the repeat sees the same conversation, without the empty reply");
+		const last = messages.at(-1);
+		assert.equal(last?.role, "assistant");
+		assert.equal(last.stopReason, "stop");
+		assert.match(JSON.stringify(last), /Next, the variance/);
+		assert.equal(messages.filter((m) => m.role === "assistant").length, 1, "the empty reply is not kept");
+		assert.equal(new SessionModel({ chatId: chat.id, initialMessages: messages }).getState().error, null);
+	});
+
+	it("asks once more when a completed reply is entirely empty", async () => {
+		const { engine, contexts } = scripted([
+			() => fauxAssistantMessage([]),
+			() => fauxAssistantMessage([fauxText("Here we go.")]),
+		]);
+		const chat = createConfiguredChat("Test: empty stop");
+		assert.equal((await turn(engine, chat.id, { type: "text", text: "go on" })).status, 200);
+		assert.equal(contexts.length, 2);
+		assert.match(JSON.stringify(chatStore.getChat(chat.id)!.messages.at(-1)), /Here we go/);
+	});
+
+	it("shows a retryable error when the repeat is empty too, and Retry recovers", async () => {
+		const { engine, contexts } = scripted([
+			() => fauxAssistantMessage([fauxThinking("Thought.")]),
+			() => fauxAssistantMessage([fauxThinking("Thought again.")]),
+			() => fauxAssistantMessage([fauxText("Recovered.")]),
+		]);
+		const chat = createConfiguredChat("Test: empty twice");
+		assert.equal((await turn(engine, chat.id, { type: "text", text: "go on" })).status, 200);
+		const afterFirst = chatStore.getChat(chat.id)!.messages;
+		const failed = afterFirst.at(-1);
+		assert.equal(contexts.length, 2, "no third silent request");
+		assert.equal(failed?.role, "assistant");
+		assert.equal(failed.stopReason, "error");
+		assert.equal(failed.errorMessage, "The model finished without a reply. Press Retry, or send a message to continue.");
+		assert.equal(endsInFailedTurn(afterFirst), true);
+		assert.equal(new SessionModel({ chatId: chat.id, initialMessages: afterFirst }).getState().error?.message, failed.errorMessage);
+
+		assert.equal((await turn(engine, chat.id, { type: "retry" })).status, 200);
+		const afterRetry = chatStore.getChat(chat.id)!.messages;
+		assert.equal(endsInFailedTurn(afterRetry), false);
+		assert.match(JSON.stringify(afterRetry.at(-1)), /Recovered/);
+	});
+
+	it("does not repeat a reply that has text or a tool call", async () => {
+		const { engine, contexts } = scripted([
+			() => fauxAssistantMessage([fauxThinking("Thought."), fauxText("A real reply.")]),
+		]);
+		const chat = createConfiguredChat("Test: normal stop");
+		assert.equal((await turn(engine, chat.id, { type: "text", text: "go on" })).status, 200);
+		assert.equal(contexts.length, 1);
+		assert.match(JSON.stringify(chatStore.getChat(chat.id)!.messages.at(-1)), /A real reply/);
 	});
 });

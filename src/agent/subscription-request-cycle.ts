@@ -57,6 +57,9 @@ export class SubscriptionRequestCycle implements SubscriptionDispatchLifecycle {
  get dispatched(): boolean { return this.anyDispatch; }
  get deniedBeforeDispatch(): boolean { return this.denied !== undefined; }
  get locallyRejected(): boolean { return this.localRejection; }
+ /** A learner-facing model call that failed before it was sent (lease, token refresh, catalog change),
+  *  not a background denial and not the learner's own stop: the turn must say so instead of ending silently. */
+ get failedBeforeDispatch(): boolean { return this.denied === "other" && !this.userAborted && !this.options.purpose.background; }
  /** A local context refusal is not provider admission or an authorization
   * denial. Restore automatic cargo, retain the SDK error/progress, and end
   * without the background-denial foreground retry. */
@@ -113,6 +116,9 @@ export class SubscriptionRequestCycle implements SubscriptionDispatchLifecycle {
   for (const event of events) this.release?.(event);
   this.resolveFirst(true);
  }
+ /** The same step asks the model once more (an empty reply, teacher-agent.ts): admit one more dispatch.
+  *  Its events are held until that dispatch commits, exactly like the first. */
+ repeatRequest(): void { if (!this.userAborted && !this.denied) { this.committed = false; this.scope = undefined; } }
  noDispatch(kind: NoDispatchKind): void { if (!this.committed) this.denied = this.userAborted ? "all" : kind; }
  acceptsUsage(_message: AssistantMessage): boolean { return this.committed; }
  private resolveFirst(value: boolean) { if (!this.firstResolved) { this.firstResolved = true; this.resolveAdmission(value); } }

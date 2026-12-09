@@ -68,6 +68,9 @@ import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
 
 /** The wire event: a pi AgentEvent (with our slim message_update — see the
  * WIRE DIET note above), or one of the two app events. */
+/** Shown when a subscription model call fails before it is sent. */
+export const REQUEST_NOT_STARTED = "The request to the model could not be started. Check your connection, then press Retry.";
+
 export type TurnWireEvent =
 	| AgentEvent
 	| { type: "message_update"; message: AgentMessage }
@@ -283,9 +286,17 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 				if (!requestCycle) break;
 				const denied = requestCycle.deniedBeforeDispatch;
 				const locallyRejected = requestCycle.locallyRejected;
+				const failedBeforeDispatch = requestCycle.failedBeforeDispatch;
 				const outcome = requestCycle.finishNativeCycle(agent.state.messages);
 				if (denied || locallyRejected) agent.state.messages = outcome.messages;
 				if (outcome.action !== "resumeForeground") {
+					// Nothing was sent and nothing is persisted, so without this the turn
+					// would end with no reply and no error (and the client's automatic
+					// continuation would quietly try again, forever).
+					if (failedBeforeDispatch && !sawAbort && reportedErrorText === undefined) {
+						reportedErrorText = REQUEST_NOT_STARTED;
+						send({ type: "error", errorText: reportedErrorText });
+					}
 					handle({ type: "agent_end", messages: [...agent.state.messages] });
 					break;
 				}
