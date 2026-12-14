@@ -24,14 +24,17 @@ export async function verifyCorePlugins({ root, standalone, dataDirectory, url }
 		const response = await fetch(`${url}${route}`, body === undefined ? undefined : { method: route === "/api/plugins" ? "POST" : "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 		const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value;
 	};
+	const ENABLED_BY_DEFAULT = new Set(["drawing-pad"]);
 	const initial = await request("/api/plugins");
 	assert.deepEqual(initial.plugins.filter(p => p.origin === "core").map(p => p.id).sort(), [...ids].sort());
 	for (const id of ids) {
 		const info = initial.plugins.find(p => p.id === id);
-		assert.equal(info.enabled, false, id); assert.equal(info.status, "disabled", JSON.stringify(info));
+		// Mirrors CORE_PLUGINS_ENABLED_BY_DEFAULT (src/core/core-plugin-policy.ts): those start enabled, the rest disabled.
+		if (ENABLED_BY_DEFAULT.has(id)) { assert.equal(info.enabled, true, id); assert.notEqual(info.status, "disabled", JSON.stringify(info)); }
+		else { assert.equal(info.enabled, false, id); assert.equal(info.status, "disabled", JSON.stringify(info)); }
 		assert.equal(fs.existsSync(path.join(dataDirectory, "plugins", id)), false, "core code must not be installed into user data");
 	}
-	assert.equal(fs.existsSync(path.join(dataDirectory, "core-plugin-data")), false, "disabled fresh discovery creates no core records");
+	for (const id of ids) if (!ENABLED_BY_DEFAULT.has(id)) assert.equal(fs.existsSync(path.join(dataDirectory, "core-plugin-data", id)), false, "disabled fresh discovery creates no core records");
 	const shadow = path.join(dataDirectory, "plugins", ids[0]);
 	fs.mkdirSync(path.join(shadow, "dist"), { recursive: true });
 	fs.writeFileSync(path.join(shadow, "dist", "manifest.json"), "{invalid shadow must never substitute for core}");

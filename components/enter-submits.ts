@@ -13,6 +13,7 @@
  * What the window listener refuses to touch:
  * - typing surfaces (input/textarea/select/contenteditable) — the focused
  *   surface owns its Enter (the dock field, the composer, settings);
+ * - focused app dropdowns — Enter opens the menu or activates its choice;
  * - modified Enter (⇧↵ is a newline, ⌘/Ctrl↵ belongs to the surface);
  * - on a touch screen, any Enter while a field holds focus (the soft
  *   keyboard's Enter is a newline there; the Send button submits).
@@ -42,6 +43,8 @@ import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
 import { isTypingSurface } from "@/src/core";
 import { isCoarsePointer } from "./use-viewport";
+import { rightPanelOrigin } from "./right-panel-state";
+import { isFocusedThinSelectKey } from "./thin-select-keys";
 
 /** Overlay roots whose buttons keep native Enter (hand-rolled menus mark
  *  themselves data-lh-menu; Radix poppers/dialogs carry their own attrs). */
@@ -85,10 +88,10 @@ export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLEle
 	submitRef.current = submit;
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Enter" || e.defaultPrevented || pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
+			if (e.key !== "Enter" || e.defaultPrevented || rightPanelOrigin(e.target) || pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
 			if (!isInteractionScopeEligible(scopeRef ? scopeRef.current : document.body, controller)) return;
 			if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-			if (isTypingSurface(e) || softKeyboardOwnsEnter(isCoarsePointer(), document.activeElement)) return;
+			if (isTypingSurface(e) || isFocusedThinSelectKey(e, controller) || softKeyboardOwnsEnter(isCoarsePointer(), document.activeElement)) return;
 			const target = e.target as HTMLElement | null;
 			if (target?.tagName === "BUTTON" && buttonKeepsNativeEnter(target)) return;
 			e.preventDefault();

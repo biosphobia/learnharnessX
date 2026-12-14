@@ -36,12 +36,12 @@ function snapshotsDir(replica: Replica): string {
 
 function walk(dir: string, prefix: string, skip: ReadonlySet<string>, out: string[]): void {
 	let entries: fs.Dirent[];
-	try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+	try { entries = fs.readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true }); } catch { return; }
 	for (const entry of entries) {
 		if (!prefix && skip.has(entry.name)) continue;
 		if (entry.name.includes(".tmp-")) continue; // leftovers of interrupted writes
 		const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-		if (entry.isDirectory()) walk(path.join(dir, entry.name), rel, skip, out);
+		if (entry.isDirectory()) walk(path.join(/* turbopackIgnore: true */ dir, entry.name), rel, skip, out);
 		else if (entry.isFile()) out.push(rel);
 	}
 }
@@ -49,34 +49,34 @@ function walk(dir: string, prefix: string, skip: ReadonlySet<string>, out: strin
 /** Copy the data folder. Throws NotEnoughSpaceError, having written nothing, when the disk cannot hold the copy. */
 export function createSnapshot(replica: Replica, reason: SnapshotInfo["reason"], freeBytes: (dir: string) => number): SnapshotInfo {
 	const dataDir = replica.env.dataDir;
-	fs.mkdirSync(dataDir, { recursive: true });
+	fs.mkdirSync(/* turbopackIgnore: true */ dataDir, { recursive: true });
 	const bytes = folderBytes(dataDir, SNAPSHOT_SKIP);
 	const free = freeBytes(dataDir);
 	if (free < bytes + SPACE_MARGIN_BYTES) throw new NotEnoughSpaceError(bytes + SPACE_MARGIN_BYTES, free);
 	const now = replica.env.now();
 	let id = new Date(now).toISOString().replace(/[:.]/g, "-");
-	for (let n = 2; fs.existsSync(path.join(snapshotsDir(replica), id)); n++) id = `${id.replace(/_\d+$/, "")}_${n}`;
-	const target = path.join(snapshotsDir(replica), id);
+	for (let n = 2; fs.existsSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ snapshotsDir(replica), id)); n++) id = `${id.replace(/_\d+$/, "")}_${n}`;
+	const target = path.join(/* turbopackIgnore: true */ snapshotsDir(replica), id);
 	const files: string[] = [];
 	walk(dataDir, "", SNAPSHOT_SKIP, files);
 	for (const rel of files) {
-		const to = path.join(target, "data", ...rel.split("/"));
-		fs.mkdirSync(path.dirname(to), { recursive: true });
-		fs.copyFileSync(path.join(dataDir, ...rel.split("/")), to);
+		const to = path.join(/* turbopackIgnore: true */ target, "data", ...rel.split("/"));
+		fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(to), { recursive: true });
+		fs.copyFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dataDir, ...rel.split("/")), to);
 	}
-	fs.mkdirSync(target, { recursive: true });
+	fs.mkdirSync(/* turbopackIgnore: true */ target, { recursive: true });
 	const info: SnapshotInfo = { id, createdAt: new Date(now).toISOString(), bytes, reason };
-	writeFileAtomicSync(path.join(target, "meta.json"), JSON.stringify(info, null, "\t"));
+	writeFileAtomicSync(path.join(/* turbopackIgnore: true */ target, "meta.json"), JSON.stringify(info, null, "\t"));
 	return info;
 }
 
 export function listSnapshots(replica: Replica): SnapshotInfo[] {
 	let names: string[];
-	try { names = fs.readdirSync(snapshotsDir(replica)); } catch { return []; }
+	try { names = fs.readdirSync(/* turbopackIgnore: true */ snapshotsDir(replica)); } catch { return []; }
 	const out: SnapshotInfo[] = [];
 	for (const name of names.sort().reverse()) {
 		try {
-			const info = JSON.parse(fs.readFileSync(path.join(snapshotsDir(replica), name, "meta.json"), "utf-8")) as SnapshotInfo;
+			const info = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ snapshotsDir(replica), name, "meta.json"), "utf-8")) as SnapshotInfo;
 			if (info.id === name) out.push(info);
 		} catch { /* interrupted copy */ }
 	}
@@ -85,7 +85,7 @@ export function listSnapshots(replica: Replica): SnapshotInfo[] {
 
 export function deleteSnapshot(replica: Replica, id: string): boolean {
 	if (!listSnapshots(replica).some((snapshot) => snapshot.id === id)) return false;
-	fs.rmSync(path.join(snapshotsDir(replica), id), { recursive: true, force: true });
+	fs.rmSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ snapshotsDir(replica), id), { recursive: true, force: true });
 	return true;
 }
 
@@ -97,24 +97,24 @@ export function deleteSnapshot(replica: Replica, id: string): boolean {
 export function restoreSnapshot(replica: Replica, id: string): boolean {
 	if (!listSnapshots(replica).some((snapshot) => snapshot.id === id)) return false;
 	const dataDir = replica.env.dataDir;
-	const source = path.join(snapshotsDir(replica), id, "data");
+	const source = path.join(/* turbopackIgnore: true */ snapshotsDir(replica), id, "data");
 	const wanted: string[] = [];
 	walk(source, "", new Set(), wanted);
 	for (const rel of wanted) {
-		const from = path.join(source, ...rel.split("/"));
-		const to = path.join(dataDir, ...rel.split("/"));
-		const bytes = fs.readFileSync(from);
+		const from = path.join(/* turbopackIgnore: true */ source, ...rel.split("/"));
+		const to = path.join(/* turbopackIgnore: true */ dataDir, ...rel.split("/"));
+		const bytes = fs.readFileSync(/* turbopackIgnore: true */ from);
 		let current: Buffer | null = null;
-		try { current = fs.readFileSync(to); } catch { /* absent */ }
+		try { current = fs.readFileSync(/* turbopackIgnore: true */ to); } catch { /* absent */ }
 		if (current?.equals(bytes)) continue;
-		fs.mkdirSync(path.dirname(to), { recursive: true });
+		fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(to), { recursive: true });
 		const temp = `${to}.tmp-restore`;
-		fs.writeFileSync(temp, bytes);
-		fs.renameSync(temp, to);
+		fs.writeFileSync(/* turbopackIgnore: true */ temp, bytes);
+		fs.renameSync(/* turbopackIgnore: true */ temp, to);
 	}
 	const keep = new Set(wanted);
 	const present: string[] = [];
 	walk(dataDir, "", SNAPSHOT_SKIP, present);
-	for (const rel of present) if (!keep.has(rel)) fs.rmSync(path.join(dataDir, ...rel.split("/")), { force: true });
+	for (const rel of present) if (!keep.has(rel)) fs.rmSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dataDir, ...rel.split("/")), { force: true });
 	return true;
 }

@@ -59,10 +59,22 @@ for (const scope of ["@napi-rs", "@resvg", "@img"]) {
 		}
 	}
 }
+// Local dictation's sherpa-onnx runtime ships unscoped per-platform packages
+// and has no Android build: the host one the trace carried goes too.
+const HOST_SHERPA = /^sherpa-onnx-(linux|darwin|win)-/;
+for (const name of fs.existsSync(modules) ? fs.readdirSync(modules) : []) {
+	if (HOST_SHERPA.test(name)) {
+		fs.rmSync(path.join(modules, name), { recursive: true, force: true });
+		removed.push(name);
+	}
+}
 // Next links externals under .next/node_modules/<name>-<hash>; the copies of
 // host-native packages there go too.
 const hashed = path.join(STAGE, ".next", "node_modules");
 if (fs.existsSync(hashed)) {
+	for (const name of fs.readdirSync(hashed)) {
+		if (HOST_SHERPA.test(name)) fs.rmSync(path.join(hashed, name), { recursive: true, force: true });
+	}
 	for (const scope of fs.readdirSync(hashed).filter((name) => name.startsWith("@"))) {
 		for (const name of fs.readdirSync(path.join(hashed, scope))) {
 			if (/-(linux|darwin|win32|freebsd)-/.test(name)) fs.rmSync(path.join(hashed, scope, name), { recursive: true, force: true });

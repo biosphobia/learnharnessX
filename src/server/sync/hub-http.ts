@@ -45,7 +45,7 @@ export async function handleHubRequest(hub: Hub, request: Request, segments: rea
 	if (action === "file" && method === "GET") {
 		const opened = hub.open(url.searchParams);
 		if (!opened) return json({ error: "Not found" }, 404);
-		const source = "text" in opened ? Readable.from([Buffer.from(opened.text, "utf-8")]) : fs.createReadStream("", { fd: opened.fd, autoClose: true });
+		const source = "text" in opened ? Readable.from([Buffer.from(opened.text, "utf-8")]) : fs.createReadStream(/* turbopackIgnore: true */ "", { fd: opened.fd, autoClose: true });
 		return new Response(Readable.toWeb(source.pipe(zlib.createGzip())) as ReadableStream<Uint8Array>, {
 			headers: { ...NO_STORE, "Content-Type": "application/octet-stream", "X-LH-Encoding": "gzip" },
 		});

@@ -132,7 +132,7 @@ export class Device {
 	private get link(): LinkInfo | null {
 		if (this.link_ !== undefined) return this.link_;
 		try {
-			const info = JSON.parse(fs.readFileSync(this.tokenFile, "utf-8")) as LinkInfo;
+			const info = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ this.tokenFile, "utf-8")) as LinkInfo;
 			this.link_ = typeof info.token === "string" && typeof info.hubUrl === "string" ? info : null;
 		} catch { this.link_ = null; }
 		if (this.link_ && this.phase === "unlinked") this.phase = "synced";
@@ -151,7 +151,7 @@ export class Device {
 		if (this.state) return this.state;
 		const fresh = (): DeviceState => ({ version: 1, hubId: this.link?.hubId ?? "", base: {}, docs: {}, cache: {}, refs: {}, attachments: {}, files: {}, notes: [], lastSyncAt: null, lastDigest: null });
 		try {
-			const text = fs.readFileSync(this.stateFile, "utf-8");
+			const text = fs.readFileSync(/* turbopackIgnore: true */ this.stateFile, "utf-8");
 			const loaded = JSON.parse(text) as DeviceState;
 			if (loaded.hubId === this.link?.hubId) this.savedState = text;
 			// State from another link is not a base for this one: start as a first link.
@@ -166,7 +166,7 @@ export class Device {
 		this.state.cache = this.replica.exportCache();
 		const text = JSON.stringify(this.state);
 		if (this.savedState === text) return;
-		fs.mkdirSync(this.replica.syncDir, { recursive: true });
+		fs.mkdirSync(/* turbopackIgnore: true */ this.replica.syncDir, { recursive: true });
 		writeFileAtomicSync(this.stateFile, text);
 		this.savedState = text;
 	}
@@ -227,7 +227,7 @@ export class Device {
 			return fail(body?.error ?? (response.status === 404 ? "That server does not offer sync." : `The server refused the link (${response.status}).`));
 		}
 		const info: LinkInfo = { hubUrl: normalized.url, hubId: body.hubId, deviceId: body.deviceId, deviceName, token: body.token, linkedAt: new Date(this.env.now()).toISOString() };
-		fs.mkdirSync(this.env.secretsDir, { recursive: true });
+		fs.mkdirSync(/* turbopackIgnore: true */ this.env.secretsDir, { recursive: true });
 		writeFileAtomicSync(this.tokenFile, JSON.stringify(info, null, "\t"), { mode: 0o600 });
 		this.link_ = info;
 		this.state = null;
@@ -249,8 +249,8 @@ export class Device {
 	}
 
 	private forgetLink(): void {
-		fs.rmSync(this.tokenFile, { force: true });
-		for (const name of ["state.json", "base", "trash", "tmp"]) fs.rmSync(this.replica.syncPath(name), { recursive: true, force: true });
+		fs.rmSync(/* turbopackIgnore: true */ this.tokenFile, { force: true });
+		for (const name of ["state.json", "base", "trash", "tmp"]) fs.rmSync(/* turbopackIgnore: true */ this.replica.syncPath(name), { recursive: true, force: true });
 		this.link_ = null;
 		this.state = null;
 		this.savedState = null;
@@ -313,13 +313,13 @@ export class Device {
 		try {
 			await pipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>), zlib.createGunzip(), async function* (source) {
 				for await (const chunk of source) { hash.update(chunk as Buffer); yield chunk; }
-			}, fs.createWriteStream(temp));
+			}, fs.createWriteStream(/* turbopackIgnore: true */ temp));
 		} catch (error) {
-			fs.rmSync(temp, { force: true });
+			fs.rmSync(/* turbopackIgnore: true */ temp, { force: true });
 			throw new OfflineError(error instanceof Error ? error.message : "download interrupted");
 		}
 		if (expected && hash.digest("hex") !== expected) {
-			fs.rmSync(temp, { force: true });
+			fs.rmSync(/* turbopackIgnore: true */ temp, { force: true });
 			throw new RetryError("the hub's copy changed during the download");
 		}
 		return temp;
@@ -327,7 +327,7 @@ export class Device {
 
 	private async downloadText(query: string): Promise<string> {
 		const temp = await this.download(query, null);
-		try { return fs.readFileSync(temp, "utf-8"); } finally { fs.rmSync(temp, { force: true }); }
+		try { return fs.readFileSync(/* turbopackIgnore: true */ temp, "utf-8"); } finally { fs.rmSync(/* turbopackIgnore: true */ temp, { force: true }); }
 	}
 
 	/** Make sure the hub's staging area holds this content, resuming a partial upload. */
@@ -335,7 +335,7 @@ export class Device {
 		const status = (await (await this.request(`upload/${hash}`)).json()) as { received: number; complete: boolean };
 		if (status.complete) return;
 		// One open handle for the whole upload: a store replacing the file meanwhile cannot mix two versions.
-		const fd = "file" in source ? fs.openSync(source.file, "r") : null;
+		const fd = "file" in source ? fs.openSync(/* turbopackIgnore: true */ source.file, "r") : null;
 		try {
 			const size = fd !== null ? fs.fstatSync(fd).size : (source as { data: Buffer }).data.length;
 			let offset = Math.min(status.received, size);
@@ -580,14 +580,14 @@ export class Device {
 		const copyKey = `session/${copyId}`;
 		if (!this.replica.recordParts(copyKey)) {
 			const chatTemp = await this.download(`key=${encodeURIComponent(key)}&part=chat`, remote.chat!);
-			const record = JSON.parse(fs.readFileSync(chatTemp, "utf-8")) as Record<string, unknown>;
-			fs.rmSync(chatTemp, { force: true });
+			const record = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ chatTemp, "utf-8")) as Record<string, unknown>;
+			fs.rmSync(/* turbopackIgnore: true */ chatTemp, { force: true });
 			const title = conflictCopyTitle(typeof record.title === "string" ? record.title : "Untitled session", by);
 			const next: Record<string, string | null> = {};
 			if (remote.board) {
 				const boardTemp = await this.download(`key=${encodeURIComponent(key)}&part=board`, remote.board);
 				const board = retargetBoard(boardTemp, id, copyId, this.replica);
-				fs.rmSync(boardTemp, { force: true });
+				fs.rmSync(/* turbopackIgnore: true */ boardTemp, { force: true });
 				if (board) next.board = board;
 			}
 			next.chat = this.replica.writeTemp(JSON.stringify({ ...record, id: copyId, title }, null, "\t"));
@@ -690,9 +690,9 @@ export class Device {
 		const saveBase = (text: string) => {
 			const file = this.basePath(name);
 			let current: string | null = null;
-			try { current = fs.readFileSync(file, "utf-8"); } catch { /* none yet */ }
+			try { current = fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8"); } catch { /* none yet */ }
 			if (current === text) return;
-			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(file), { recursive: true });
 			writeFileAtomicSync(file, text);
 		};
 		if (this.replica.docHash(name, before.text) === remoteHash) {
@@ -702,7 +702,7 @@ export class Device {
 		}
 		const remoteText = remoteHash ? await this.downloadText(`doc=${encodeURIComponent(name)}`) : null;
 		let baseText: string | null = null;
-		try { baseText = fs.readFileSync(this.basePath(name), "utf-8"); } catch { /* first sync of this file */ }
+		try { baseText = fs.readFileSync(/* turbopackIgnore: true */ this.basePath(name), "utf-8"); } catch { /* first sync of this file */ }
 		// From here to the write is synchronous.
 		const current = this.replica.readDoc(name);
 		if (current.corrupt) return this.skippedCorrupt(name, "on this device", notes);
@@ -761,7 +761,7 @@ export class Device {
 			if (found.skippedFolder) notes.push({ kind: "folder", text: `${reference} — not synced: folders sync only from the app's attachments folder.` });
 			for (const { path: original, file } of found.files) {
 				await this.step(original, problems, async () => {
-					const stat = fs.statSync(file);
+					const stat = fs.statSync(/* turbopackIgnore: true */ file);
 					if (stat.size > max) { notes.push({ kind: "too-large", text: `${original} — not synced: too large (limit ${Math.floor(max / (1024 * 1024))} MB).` }); return; }
 					const seen = state.files[file];
 					const hash = seen && seen.s === stat.size && seen.m === stat.mtimeMs ? seen.h : await hashFileStream(file);
@@ -776,11 +776,11 @@ export class Device {
 			// A path that exists on this device is this device's own file; it is never replaced.
 			if (this.env.hasLocalFile(original)) continue;
 			const target = this.replica.syncedAttachmentPath(original);
-			if (!target || (state.attachments[original] === entry.hash && fs.existsSync(target))) continue;
+			if (!target || (state.attachments[original] === entry.hash && fs.existsSync(/* turbopackIgnore: true */ target))) continue;
 			await this.step(original, problems, async () => {
 				const temp = await this.download(`attachment=${encodeURIComponent(original)}`, entry.hash);
-				fs.mkdirSync(path.dirname(target), { recursive: true });
-				fs.renameSync(temp, target);
+				fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
+				fs.renameSync(/* turbopackIgnore: true */ temp, target);
 				state.attachments[original] = entry.hash;
 			});
 		}

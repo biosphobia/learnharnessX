@@ -88,12 +88,12 @@ export class EmptyReplyCapture {
 		try {
 			const file = emptyRepliesFile.current;
 			const line = `{"t":${Date.now()},"info":${encode(info)},"request":${encode(summarizeRequest(this.payload))},"events":[${this.events.join(",")}],"droppedEvents":${this.dropped}}`;
-			const previous = fs.existsSync(file) ? fs.readFileSync(file, "utf-8").split("\n").filter(Boolean) : [];
-			fs.mkdirSync(path.dirname(file), { recursive: true });
+			const previous = fs.existsSync(/* turbopackIgnore: true */ file) ? fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8").split("\n").filter(Boolean) : [];
+			fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(file), { recursive: true });
 			// Whole-file replace through a sibling temp file: a crash mid-write must not leave half a record.
 			const temp = `${file}.tmp-${process.pid}`;
-			fs.writeFileSync(temp, `${[...previous, line].slice(-KEEP).join("\n")}\n`, "utf-8");
-			fs.renameSync(temp, file);
+			fs.writeFileSync(/* turbopackIgnore: true */ temp, `${[...previous, line].slice(-KEEP).join("\n")}\n`, "utf-8");
+			fs.renameSync(/* turbopackIgnore: true */ temp, /* turbopackIgnore: true */ file);
 		} catch (error) {
 			console.error("[empty-reply] could not record:", error);
 		}
@@ -101,6 +101,6 @@ export class EmptyReplyCapture {
 }
 
 export function readEmptyReplies(): string {
-	try { return fs.readFileSync(emptyRepliesFile.current, "utf-8"); }
+	try { return fs.readFileSync(/* turbopackIgnore: true */ emptyRepliesFile.current, "utf-8"); }
 	catch { return ""; }
 }

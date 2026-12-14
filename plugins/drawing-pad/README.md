@@ -2,7 +2,7 @@
 
 A trusted-local Core LearnHarness plugin: one handwriting board per session, opened
 beside the session, with ink attached to an answer only when the learner says so.
-It uses the public [session panes, attach controls and session boards](../../docs/plugin-session-extension-contract.md#9-session-panes),
+It uses the public [session panes, attach controls and session boards](../../docs/plugin-session-extension-contract.md#10-session-panes),
 [scoped action shortcuts](../../docs/plugin-authoring.md#action-shortcuts) and
 learner-submission interception APIs. A version number alone does not establish
 capabilities; use host documentation/types matching the target app.

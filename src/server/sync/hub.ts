@@ -112,7 +112,7 @@ export class Hub {
 	private load(): HubState {
 		if (this.state) return this.state;
 		try {
-			this.state = JSON.parse(fs.readFileSync(this.file, "utf-8")) as HubState;
+			this.state = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ this.file, "utf-8")) as HubState;
 		} catch (error) {
 			// A hub.json that exists but cannot be read must not be replaced by an
 			// empty one: that would forget every device and every deletion marker.
@@ -124,13 +124,13 @@ export class Hub {
 
 	private save(): void {
 		if (!this.state) return;
-		fs.mkdirSync(this.replica.syncDir, { recursive: true });
+		fs.mkdirSync(/* turbopackIgnore: true */ this.replica.syncDir, { recursive: true });
 		writeFileAtomicSync(this.file, JSON.stringify(this.state, null, "\t"));
 	}
 
 	/** True once the hub has ever been linked: only then does it keep its own state files. */
 	get active(): boolean {
-		return this.state !== null || fs.existsSync(this.file);
+		return this.state !== null || fs.existsSync(/* turbopackIgnore: true */ this.file);
 	}
 
 	private iso(): string {
@@ -239,9 +239,9 @@ export class Hub {
 			if (tracked) {
 				// The seam copies before the store deletes; if the file is still
 				// there the deletion did not happen.
-				if (tracked.part === primaryPart(tracked.key) && !fs.existsSync(this.replica.abs(entry.rel))) {
+				if (tracked.part === primaryPart(tracked.key) && !fs.existsSync(/* turbopackIgnore: true */ this.replica.abs(entry.rel))) {
 					const files = trashFiles(entry, tracked.key);
-					const parts = Object.fromEntries(Object.entries(files).map(([part, file]) => [part, sha256(fs.readFileSync(file))]));
+					const parts = Object.fromEntries(Object.entries(files).map(([part, file]) => [part, sha256(fs.readFileSync(/* turbopackIgnore: true */ file))]));
 					this.recover(kindOfKey(tracked.key), tracked.key, titleOf(tracked.key, files), "deleted", HUB_NAME, files);
 					state.tombstones[tracked.key] = { parts, at: entry.at || this.iso(), by: HUB_NAME };
 					delete state.writers[tracked.key];
@@ -249,7 +249,7 @@ export class Hub {
 			} else if (isLedgerDoc(entry.rel)) {
 				this.removeLines(entry.rel, this.replica.removedLedgerLines(entry), HUB_NAME);
 			} else if (entry.rel === "graph/sources.json") {
-				this.recoverRemovedSources(readJsonFile(path.join(entry.dir, "file")), readJsonFile(this.replica.abs(entry.rel)), HUB_NAME);
+				this.recoverRemovedSources(readJsonFile(path.join(/* turbopackIgnore: true */ entry.dir, "file")), readJsonFile(this.replica.abs(entry.rel)), HUB_NAME);
 			}
 			this.replica.dropTrash(entry);
 		}
@@ -287,12 +287,12 @@ export class Hub {
 		for (const hash of Object.keys(state.refs)) if (!live.has(hash)) delete state.refs[hash];
 		for (const reference of references) {
 			for (const { path: original, file } of this.replica.referencedFiles(reference).files) {
-				const stat = fs.statSync(file, { throwIfNoEntry: false });
+				const stat = fs.statSync(/* turbopackIgnore: true */ file, { throwIfNoEntry: false });
 				if (!stat || stat.size > this.env.maxAttachmentBytes) continue;
 				const seen = this.attachmentHashes.get(file);
-				const hash = seen && seen.s === stat.size && seen.m === stat.mtimeMs ? seen.h : sha256(fs.readFileSync(file));
+				const hash = seen && seen.s === stat.size && seen.m === stat.mtimeMs ? seen.h : sha256(fs.readFileSync(/* turbopackIgnore: true */ file));
 				this.attachmentHashes.set(file, { s: stat.size, m: stat.mtimeMs, h: hash });
-				if (state.attachments[original]?.hash === hash && fs.existsSync(state.attachments[original]!.file)) continue;
+				if (state.attachments[original]?.hash === hash && fs.existsSync(/* turbopackIgnore: true */ state.attachments[original]!.file)) continue;
 				state.attachments[original] = { hash, size: stat.size, by: HUB_NAME, file };
 			}
 		}
@@ -333,8 +333,8 @@ export class Hub {
 	}
 
 	uploadStatus(hash: string): { received: number; complete: boolean } {
-		if (fs.existsSync(this.staged(hash))) return { received: fs.statSync(this.staged(hash)).size, complete: true };
-		return { received: fs.statSync(`${this.staged(hash)}.part`, { throwIfNoEntry: false })?.size ?? 0, complete: false };
+		if (fs.existsSync(/* turbopackIgnore: true */ this.staged(hash))) return { received: fs.statSync(/* turbopackIgnore: true */ this.staged(hash)).size, complete: true };
+		return { received: fs.statSync(/* turbopackIgnore: true */ `${this.staged(hash)}.part`, { throwIfNoEntry: false })?.size ?? 0, complete: false };
 	}
 
 	/** Append one chunk. A chunk at the wrong offset changes nothing and reports where to resume. */
@@ -344,21 +344,21 @@ export class Hub {
 		if (status.complete) return status;
 		if (offset !== status.received) return status;
 		const part = `${this.staged(hash)}.part`;
-		fs.mkdirSync(path.dirname(part), { recursive: true });
-		fs.appendFileSync(part, chunk);
+		fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(part), { recursive: true });
+		fs.appendFileSync(/* turbopackIgnore: true */ part, chunk);
 		if (!last) return { received: offset + chunk.length, complete: false };
 		const digest = createHash("sha256");
-		const fd = fs.openSync(part, "r");
+		const fd = fs.openSync(/* turbopackIgnore: true */ part, "r");
 		try {
 			const buffer = Buffer.allocUnsafe(1024 * 1024);
 			for (let read = fs.readSync(fd, buffer); read > 0; read = fs.readSync(fd, buffer)) digest.update(buffer.subarray(0, read));
 			fs.fsyncSync(fd);
 		} finally { fs.closeSync(fd); }
 		if (digest.digest("hex") !== hash) {
-			fs.rmSync(part, { force: true });
+			fs.rmSync(/* turbopackIgnore: true */ part, { force: true });
 			return { error: "The uploaded content does not match its hash." };
 		}
-		fs.renameSync(part, this.staged(hash));
+		fs.renameSync(/* turbopackIgnore: true */ part, this.staged(hash));
 		return { received: offset + chunk.length, complete: true };
 	}
 
@@ -377,11 +377,11 @@ export class Hub {
 
 	/** Uploaded content is dropped once its commit is applied; a repeated commit is recognised by what the hub already holds. */
 	private unstage(hashes: string[]): void {
-		for (const hash of hashes) if (SHA.test(hash)) fs.rmSync(this.staged(hash), { force: true });
+		for (const hash of hashes) if (SHA.test(hash)) fs.rmSync(/* turbopackIgnore: true */ this.staged(hash), { force: true });
 	}
 
 	private missingBlobs(hashes: Array<string | null | undefined>): CommitResult | null {
-		const missing = hashes.filter((hash): hash is string => typeof hash === "string" && !(SHA.test(hash) && fs.existsSync(this.staged(hash))));
+		const missing = hashes.filter((hash): hash is string => typeof hash === "string" && !(SHA.test(hash) && fs.existsSync(/* turbopackIgnore: true */ this.staged(hash))));
 		return missing.length ? { ok: false, status: 404, error: "missing-blob", detail: missing.join(",") } : null;
 	}
 
@@ -419,7 +419,7 @@ export class Hub {
 		for (const [part, hash] of changed) {
 			// Copied, not moved: the same staged content may serve two parts or a retry.
 			const temp = this.replica.tempFile();
-			fs.copyFileSync(this.staged(hash), temp);
+			fs.copyFileSync(/* turbopackIgnore: true */ this.staged(hash), temp);
 			sources[part] = temp;
 		}
 		for (const [part] of removed) sources[part] = null;
@@ -480,7 +480,7 @@ export class Hub {
 		if (!ALL_DOCS.includes(op.name)) return { ok: false, status: 400, error: "invalid", detail: "name" };
 		const missing = this.missingBlobs([op.blob]);
 		if (missing) return missing;
-		const incoming = fs.readFileSync(this.staged(op.blob), "utf-8");
+		const incoming = fs.readFileSync(/* turbopackIgnore: true */ this.staged(op.blob), "utf-8");
 		const incomingHash = this.replica.docHash(op.name, incoming);
 		if (!incomingHash) return { ok: false, status: 400, error: "invalid", detail: "content" };
 		const doc = this.replica.readDoc(op.name);
@@ -515,13 +515,13 @@ export class Hub {
 		const missing = this.missingBlobs([op.blob]);
 		if (missing) return missing;
 		const state = this.load();
-		const size = fs.statSync(this.staged(op.blob)).size;
+		const size = fs.statSync(/* turbopackIgnore: true */ this.staged(op.blob)).size;
 		if (size > this.env.maxAttachmentBytes) return { ok: false, status: 400, error: "invalid", detail: "too large" };
-		if (state.attachments[op.path]?.hash !== op.blob || !fs.existsSync(state.attachments[op.path]!.file)) {
-			fs.mkdirSync(path.dirname(target), { recursive: true });
+		if (state.attachments[op.path]?.hash !== op.blob || !fs.existsSync(/* turbopackIgnore: true */ state.attachments[op.path]!.file)) {
+			fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
 			const temp = `${target}.tmp-${randomUUID()}`;
-			fs.copyFileSync(this.staged(op.blob), temp);
-			fs.renameSync(temp, target);
+			fs.copyFileSync(/* turbopackIgnore: true */ this.staged(op.blob), temp);
+			fs.renameSync(/* turbopackIgnore: true */ temp, target);
 			state.attachments[op.path] = { hash: op.blob, size, by: device.name, file: target };
 			this.save();
 		}
@@ -548,21 +548,21 @@ export class Hub {
 		const now = this.env.now();
 		const id = `${String(now).padStart(15, "0")}-${randomUUID().slice(0, 8)}`;
 		const dir = this.recoveryDir(id);
-		fs.mkdirSync(dir, { recursive: true });
-		for (const [name, file] of Object.entries(files)) fs.copyFileSync(file, path.join(dir, name));
-		for (const [name, text] of Object.entries(texts)) fs.writeFileSync(path.join(dir, name), text);
+		fs.mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+		for (const [name, file] of Object.entries(files)) fs.copyFileSync(/* turbopackIgnore: true */ file, path.join(/* turbopackIgnore: true */ dir, name));
+		for (const [name, text] of Object.entries(texts)) fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, name), text);
 		const entry: RecoveryEntry = { id, kind, key, title, reason, by, at: new Date(now).toISOString(), expiresAt: new Date(now + RECOVERY_MS).toISOString() };
 		// meta.json last: an entry without it is an interrupted copy and is never listed.
-		writeFileAtomicSync(path.join(dir, "meta.json"), JSON.stringify(entry, null, "\t"));
+		writeFileAtomicSync(path.join(/* turbopackIgnore: true */ dir, "meta.json"), JSON.stringify(entry, null, "\t"));
 		return id;
 	}
 
 	recovery(): RecoveryEntry[] {
 		const out: RecoveryEntry[] = [];
 		let names: string[];
-		try { names = fs.readdirSync(this.replica.syncPath("recovery")); } catch { return out; }
+		try { names = fs.readdirSync(/* turbopackIgnore: true */ this.replica.syncPath("recovery")); } catch { return out; }
 		for (const name of names.sort().reverse()) {
-			try { out.push(JSON.parse(fs.readFileSync(path.join(this.recoveryDir(name), "meta.json"), "utf-8")) as RecoveryEntry); } catch { /* interrupted copy */ }
+			try { out.push(JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ this.recoveryDir(name), "meta.json"), "utf-8")) as RecoveryEntry); } catch { /* interrupted copy */ }
 		}
 		return out;
 	}
@@ -570,11 +570,11 @@ export class Hub {
 	private purgeExpired(): void {
 		const now = this.env.now();
 		for (const entry of this.recovery()) {
-			if (Date.parse(entry.expiresAt) <= now) fs.rmSync(this.recoveryDir(entry.id), { recursive: true, force: true });
+			if (Date.parse(entry.expiresAt) <= now) fs.rmSync(/* turbopackIgnore: true */ this.recoveryDir(entry.id), { recursive: true, force: true });
 		}
 		for (const name of safeList(this.replica.syncPath("staging"))) {
 			const file = this.replica.syncPath("staging", name);
-			if (now - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? now) > STAGING_MS) fs.rmSync(file, { force: true });
+			if (now - (fs.statSync(/* turbopackIgnore: true */ file, { throwIfNoEntry: false })?.mtimeMs ?? now) > STAGING_MS) fs.rmSync(/* turbopackIgnore: true */ file, { force: true });
 		}
 	}
 
@@ -585,10 +585,10 @@ export class Hub {
 		const state = this.load();
 		const dir = this.recoveryDir(id);
 		const copyOf = (name: string): string | null => {
-			const file = path.join(dir, name);
-			if (!fs.existsSync(file)) return null;
+			const file = path.join(/* turbopackIgnore: true */ dir, name);
+			if (!fs.existsSync(/* turbopackIgnore: true */ file)) return null;
 			const temp = this.replica.tempFile();
-			fs.copyFileSync(file, temp);
+			fs.copyFileSync(/* turbopackIgnore: true */ file, temp);
 			return temp;
 		};
 		if (entry.kind === "session" || entry.kind === "theme" || entry.kind === "prompt") {
@@ -598,12 +598,12 @@ export class Hub {
 			const current = this.replica.recordPartsFresh(key);
 			if (current && entry.kind === "session") {
 				// The session exists again (a changed version was kept): restore beside it.
-				const restoredId = `${key.slice(8)}-r${sha256(fs.readFileSync(path.join(dir, "chat"))).slice(0, 8)}`;
+				const restoredId = `${key.slice(8)}-r${sha256(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "chat"))).slice(0, 8)}`;
 				key = `session/${restoredId}`;
 				if (!this.replica.recordPartsFresh(key)) {
-					const record = JSON.parse(fs.readFileSync(path.join(dir, "chat"), "utf-8")) as Record<string, unknown>;
+					const record = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "chat"), "utf-8")) as Record<string, unknown>;
 					const chat = this.replica.writeTemp(JSON.stringify({ ...record, id: restoredId, title: `${String(record.title ?? "Untitled session")} (restored)` }, null, "\t"));
-					const board = retargetBoard(path.join(dir, "board"), entry.key.slice(8), restoredId, this.replica);
+					const board = retargetBoard(path.join(/* turbopackIgnore: true */ dir, "board"), entry.key.slice(8), restoredId, this.replica);
 					if (!this.replica.applyRecord(key, null, { ...(board ? { board } : {}), chat })) return { ok: false, error: "The session is in use. Try again in a moment." };
 				}
 			} else {
@@ -620,7 +620,7 @@ export class Hub {
 			delete state.writers[key];
 			this.announce(key);
 		} else if (entry.kind === "graph-lines") {
-			const lines = ledgerLines(fs.readFileSync(path.join(dir, "lines"), "utf-8"));
+			const lines = ledgerLines(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "lines"), "utf-8"));
 			const current = ledgerLines(this.replica.readDoc(entry.key).text ?? "");
 			const present = new Set(current.map(lineHash));
 			this.replica.writeDoc(entry.key, ledgerText([...current, ...lines.filter((line) => !present.has(lineHash(line)))]));
@@ -631,7 +631,7 @@ export class Hub {
 			if (doc.corrupt) return { ok: false, error: "The sources file cannot be read." };
 			const map = parseObject(doc.text) ?? {};
 			if (!Object.hasOwn(map, entry.key)) {
-				map[entry.key] = JSON.parse(fs.readFileSync(path.join(dir, "record"), "utf-8"));
+				map[entry.key] = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "record"), "utf-8"));
 				this.replica.writeDoc("graph/sources.json", JSON.stringify(map));
 			}
 			this.env.emit("sources-changed", {});
@@ -639,12 +639,12 @@ export class Hub {
 			const doc = this.replica.readDoc(entry.key);
 			if (doc.corrupt) return { ok: false, error: "The current file cannot be read." };
 			if (doc.text !== null) this.recover("doc", entry.key, entry.title, "overwritten", HUB_NAME, {}, { content: doc.text });
-			this.replica.writeDoc(entry.key, fs.readFileSync(path.join(dir, "content"), "utf-8"));
+			this.replica.writeDoc(entry.key, fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "content"), "utf-8"));
 			delete state.writers[entry.key];
 			if (entry.key.startsWith("graph/")) this.env.emit("activity-changed", {});
 		}
 		this.save();
-		fs.rmSync(dir, { recursive: true, force: true });
+		fs.rmSync(/* turbopackIgnore: true */ dir, { recursive: true, force: true });
 		this.env.emit("sync-changed", { applied: "restore" });
 		return { ok: true };
 	}
@@ -657,7 +657,7 @@ function kindOfKey(key: string): "session" | "theme" | "prompt" {
 function titleOf(key: string, files: Record<string, string>): string {
 	if (key.startsWith("session/")) return (files.chat ? chatTitle(files.chat) : null) ?? key.slice(8);
 	if (key.startsWith("theme/")) {
-		try { return String((JSON.parse(fs.readFileSync(files.file!, "utf-8")) as { name?: unknown }).name ?? key.slice(6)); } catch { return key.slice(6); }
+		try { return String((JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ files.file!, "utf-8")) as { name?: unknown }).name ?? key.slice(6)); } catch { return key.slice(6); }
 	}
 	return key.slice(7);
 }
@@ -668,13 +668,13 @@ function docTitle(name: string): string {
 }
 
 function trashFiles(entry: TrashEntry, key: string): Record<string, string> {
-	const files: Record<string, string> = { [primaryPart(key)]: path.join(entry.dir, "file") };
-	if (fs.existsSync(path.join(entry.dir, "board"))) files.board = path.join(entry.dir, "board");
+	const files: Record<string, string> = { [primaryPart(key)]: path.join(/* turbopackIgnore: true */ entry.dir, "file") };
+	if (fs.existsSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ entry.dir, "board"))) files.board = path.join(/* turbopackIgnore: true */ entry.dir, "board");
 	return files;
 }
 
 function readJsonFile(file: string): Record<string, unknown> | null {
-	try { return parseObject(fs.readFileSync(file, "utf-8")); } catch { return null; }
+	try { return parseObject(fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8")); } catch { return null; }
 }
 
 function parseObject(text: string | null): Record<string, unknown> | null {
@@ -686,13 +686,13 @@ function parseObject(text: string | null): Record<string, unknown> | null {
 }
 
 function safeList(dir: string): string[] {
-	try { return fs.readdirSync(dir); } catch { return []; }
+	try { return fs.readdirSync(/* turbopackIgnore: true */ dir); } catch { return []; }
 }
 
 /** A board copy for a session stored under a new id. The file is copied as is; a top-level field holding the old session id follows the new one. */
 export function retargetBoard(source: string, fromId: string, toId: string, replica: Replica): string | null {
 	let text: string;
-	try { text = fs.readFileSync(source, "utf-8"); } catch { return null; }
+	try { text = fs.readFileSync(/* turbopackIgnore: true */ source, "utf-8"); } catch { return null; }
 	try {
 		const board = JSON.parse(text) as Record<string, unknown>;
 		let touched = false;

@@ -131,13 +131,13 @@ export class Replica {
 	hashFile(rel: string): string | null {
 		const file = this.abs(rel);
 		let stat: fs.Stats;
-		try { stat = fs.statSync(file); } catch { this.cache.delete(rel); return null; }
+		try { stat = fs.statSync(/* turbopackIgnore: true */ file); } catch { this.cache.delete(rel); return null; }
 		if (!stat.isFile()) return null;
 		const cached = this.cache.get(rel);
 		if (cached && cached.s === stat.size && cached.m === stat.mtimeMs && cached.i === stat.ino) return cached.h;
 		const hash = this.hashFileFresh(rel);
 		// Stat again: a write during the read must not pin a stale hash.
-		const after = fs.statSync(file, { throwIfNoEntry: false });
+		const after = fs.statSync(/* turbopackIgnore: true */ file, { throwIfNoEntry: false });
 		if (hash && after && after.size === stat.size && after.mtimeMs === stat.mtimeMs && after.ino === stat.ino) {
 			this.cache.set(rel, { s: stat.size, m: stat.mtimeMs, i: stat.ino, h: hash });
 		}
@@ -146,7 +146,7 @@ export class Replica {
 
 	/** Always reads the file. Used for every check that guards a write. */
 	hashFileFresh(rel: string): string | null {
-		try { return sha256(fs.readFileSync(this.abs(rel))); } catch { return null; }
+		try { return sha256(fs.readFileSync(/* turbopackIgnore: true */ this.abs(rel))); } catch { return null; }
 	}
 
 	exportCache(): Record<string, CacheEntry> {
@@ -193,10 +193,10 @@ export class Replica {
 		}
 		const walk = (dir: string, prefix: string) => {
 			let entries: fs.Dirent[];
-			try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+			try { entries = fs.readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true }); } catch { return; }
 			for (const entry of entries) {
 				const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-				if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
+				if (entry.isDirectory()) walk(path.join(/* turbopackIgnore: true */ dir, entry.name), rel);
 				else if (entry.isFile() && entry.name.endsWith(".md")) add(`prompt/${rel}`);
 			}
 		};
@@ -232,10 +232,10 @@ export class Replica {
 			const source = next[part];
 			const target = this.abs(rel);
 			if (source === null) {
-				fs.rmSync(target, { force: true });
+				fs.rmSync(/* turbopackIgnore: true */ target, { force: true });
 			} else {
-				fs.mkdirSync(path.dirname(target), { recursive: true });
-				fs.renameSync(source!, target);
+				fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
+				fs.renameSync(/* turbopackIgnore: true */ source!, target);
 			}
 			this.cache.delete(rel);
 		}
@@ -245,15 +245,15 @@ export class Replica {
 	/** A temp file under sync/tmp, on the same disk as the data so a rename into place is atomic. */
 	tempFile(): string {
 		const dir = this.syncPath("tmp");
-		fs.mkdirSync(dir, { recursive: true });
-		return path.join(dir, randomUUID());
+		fs.mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+		return path.join(/* turbopackIgnore: true */ dir, randomUUID());
 	}
 
 	writeTemp(data: string | Uint8Array): string {
 		const file = this.tempFile();
-		const fd = fs.openSync(file, "wx");
+		const fd = fs.openSync(/* turbopackIgnore: true */ file, "wx");
 		try {
-			fs.writeFileSync(fd, data);
+			fs.writeFileSync(/* turbopackIgnore: true */ fd, data);
 			fs.fsyncSync(fd);
 		} finally {
 			fs.closeSync(fd);
@@ -262,7 +262,7 @@ export class Replica {
 	}
 
 	clearTemp(): void {
-		fs.rmSync(this.syncPath("tmp"), { recursive: true, force: true });
+		fs.rmSync(/* turbopackIgnore: true */ this.syncPath("tmp"), { recursive: true, force: true });
 	}
 
 	// ─── documents (merged files) ────────────────────────────────────────────
@@ -273,7 +273,7 @@ export class Replica {
 	readDoc(name: string): { text: string | null; corrupt: boolean } {
 		if (name === SETTINGS_DOC) {
 			let raw: string;
-			try { raw = fs.readFileSync(this.abs("settings.json"), "utf-8"); } catch { return { text: "{}", corrupt: false }; }
+			try { raw = fs.readFileSync(/* turbopackIgnore: true */ this.abs("settings.json"), "utf-8"); } catch { return { text: "{}", corrupt: false }; }
 			try {
 				const parsed: unknown = JSON.parse(raw);
 				if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { text: null, corrupt: true };
@@ -281,7 +281,7 @@ export class Replica {
 			} catch { return { text: null, corrupt: true }; }
 		}
 		let text: string;
-		try { text = fs.readFileSync(this.abs(name), "utf-8"); } catch { return { text: isLedgerDoc(name) ? "" : null, corrupt: false }; }
+		try { text = fs.readFileSync(/* turbopackIgnore: true */ this.abs(name), "utf-8"); } catch { return { text: isLedgerDoc(name) ? "" : null, corrupt: false }; }
 		if (isLedgerDoc(name)) return { text: ledgerText(ledgerLines(text)), corrupt: false };
 		try {
 			const parsed: unknown = JSON.parse(text);
@@ -306,7 +306,7 @@ export class Replica {
 	writeDoc(name: string, text: string): boolean {
 		const file = this.abs(name === SETTINGS_DOC ? "settings.json" : name);
 		let existing: string | null = null;
-		try { existing = fs.readFileSync(file, "utf-8"); } catch { /* absent */ }
+		try { existing = fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8"); } catch { /* absent */ }
 		let bytes: string;
 		if (name === SETTINGS_DOC) {
 			let current: unknown = {};
@@ -325,7 +325,7 @@ export class Replica {
 			bytes = JSON.stringify(JSON.parse(text), null, "\t") + (name === "graph/source-organization.json" ? "\n" : "");
 		}
 		if (existing === bytes) return false;
-		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(file), { recursive: true });
 		if (name !== SETTINGS_DOC) this.ensureGraphFormat();
 		writeFileAtomicSync(file, bytes, { allowInPlaceFallback: true });
 		return true;
@@ -334,7 +334,7 @@ export class Replica {
 	/** Same lazy stamp as the graph stores make on their first write (store/graph-format.ts). */
 	private ensureGraphFormat(): void {
 		const file = this.abs("graph/format.json");
-		if (fs.existsSync(file)) return;
+		if (fs.existsSync(/* turbopackIgnore: true */ file)) return;
 		writeFileAtomicSync(file, JSON.stringify({ version: CURRENT_GRAPH_FORMAT_VERSION }, null, "\t") + "\n");
 	}
 
@@ -342,7 +342,7 @@ export class Replica {
 	schema(): { protocol: number; chat: number; graph: number } {
 		let graph = 1;
 		try {
-			const stamped = (JSON.parse(fs.readFileSync(this.abs("graph/format.json"), "utf-8")) as { version?: unknown }).version;
+			const stamped = (JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ this.abs("graph/format.json"), "utf-8")) as { version?: unknown }).version;
 			if (typeof stamped === "number" && Number.isInteger(stamped)) graph = stamped;
 		} catch { /* no stamp reads as version 1 */ }
 		return { protocol: SYNC_PROTOCOL, chat: CURRENT_CHAT_VERSION, graph: Math.max(graph, CURRENT_GRAPH_FORMAT_VERSION) };
@@ -356,16 +356,16 @@ export class Replica {
 		if (rel.startsWith("..") || path.isAbsolute(rel)) return;
 		const tracked = recordKeyOfFile(rel);
 		if (!tracked && !isLedgerDoc(rel) && rel !== "graph/sources.json") return;
-		if (!fs.existsSync(file)) return;
+		if (!fs.existsSync(/* turbopackIgnore: true */ file)) return;
 		const dir = this.syncPath("trash", `${String(this.env.now()).padStart(15, "0")}-${randomUUID().slice(0, 8)}`);
-		fs.mkdirSync(dir, { recursive: true });
-		fs.copyFileSync(file, path.join(dir, "file"));
+		fs.mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+		fs.copyFileSync(/* turbopackIgnore: true */ file, path.join(/* turbopackIgnore: true */ dir, "file"));
 		// A session's board goes with it, whoever deletes the board file later.
 		if (tracked?.part === "chat") {
 			const board = this.abs(recordFiles(tracked.key)!.board!);
-			if (fs.existsSync(board)) fs.copyFileSync(board, path.join(dir, "board"));
+			if (fs.existsSync(/* turbopackIgnore: true */ board)) fs.copyFileSync(/* turbopackIgnore: true */ board, path.join(/* turbopackIgnore: true */ dir, "board"));
 		}
-		writeFileAtomicSync(path.join(dir, "meta.json"), JSON.stringify({ rel, at: new Date(this.env.now()).toISOString() }));
+		writeFileAtomicSync(path.join(/* turbopackIgnore: true */ dir, "meta.json"), JSON.stringify({ rel, at: new Date(this.env.now()).toISOString() }));
 	}
 
 	/** Kept copies, oldest first. A folder without meta.json is an interrupted copy and is ignored. */
@@ -374,7 +374,7 @@ export class Replica {
 		for (const name of listDir(this.syncPath("trash")).sort()) {
 			const dir = this.syncPath("trash", name);
 			try {
-				const meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf-8")) as { rel?: unknown; at?: unknown };
+				const meta = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, "meta.json"), "utf-8")) as { rel?: unknown; at?: unknown };
 				if (typeof meta.rel === "string") out.push({ dir, rel: meta.rel, at: typeof meta.at === "string" ? meta.at : "" });
 			} catch { /* interrupted copy */ }
 		}
@@ -382,15 +382,15 @@ export class Replica {
 	}
 
 	dropTrash(entry: TrashEntry): void {
-		fs.rmSync(entry.dir, { recursive: true, force: true });
+		fs.rmSync(/* turbopackIgnore: true */ entry.dir, { recursive: true, force: true });
 	}
 
 	/** Lines a ledger had before a deletion rewrote it and no longer has. */
 	removedLedgerLines(entry: TrashEntry): string[] {
 		let before: string[];
-		try { before = ledgerLines(fs.readFileSync(path.join(entry.dir, "file"), "utf-8")); } catch { return []; }
+		try { before = ledgerLines(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ entry.dir, "file"), "utf-8")); } catch { return []; }
 		let now: string[] = [];
-		try { now = ledgerLines(fs.readFileSync(this.abs(entry.rel), "utf-8")); } catch { /* ledger removed entirely */ }
+		try { now = ledgerLines(fs.readFileSync(/* turbopackIgnore: true */ this.abs(entry.rel), "utf-8")); } catch { /* ledger removed entirely */ }
 		const present = new Set(now.map(lineHash));
 		return before.filter((line) => !present.has(lineHash(line)));
 	}
@@ -406,13 +406,13 @@ export class Replica {
 	/** For the file tools: the synced copy of a path that does not exist on this device. */
 	aliasFor(original: string): string | null {
 		const mapped = this.syncedAttachmentPath(original.replace(/[\\/]+$/, ""));
-		return mapped && fs.existsSync(mapped) ? mapped : null;
+		return mapped && fs.existsSync(/* turbopackIgnore: true */ mapped) ? mapped : null;
 	}
 
 	/** File paths a session's learner messages point at (the attachment chips). */
 	sessionReferences(chatRel: string): string[] {
 		let record: { messages?: unknown };
-		try { record = JSON.parse(fs.readFileSync(this.abs(chatRel), "utf-8")) as { messages?: unknown }; } catch { return []; }
+		try { record = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ this.abs(chatRel), "utf-8")) as { messages?: unknown }; } catch { return []; }
 		const found = new Set<string>();
 		const scan = (text: unknown) => {
 			if (typeof text !== "string" || !text.includes("`")) return;
@@ -429,7 +429,7 @@ export class Replica {
 	/** Imported notes point at their file by absolute path. */
 	sourceReferences(): string[] {
 		try {
-			const map = JSON.parse(fs.readFileSync(this.abs("graph/sources.json"), "utf-8")) as Record<string, { filePath?: unknown }>;
+			const map = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ this.abs("graph/sources.json"), "utf-8")) as Record<string, { filePath?: unknown }>;
 			return Object.values(map).map((source) => source?.filePath).filter((p): p is string => typeof p === "string");
 		} catch { return []; }
 	}
@@ -444,17 +444,17 @@ export class Replica {
 		const readable = this.env.readablePath(reference);
 		if (!readable) return { files: [], skippedFolder: false };
 		let stat: fs.Stats;
-		try { stat = fs.statSync(readable); } catch { return { files: [], skippedFolder: false }; }
+		try { stat = fs.statSync(/* turbopackIgnore: true */ readable); } catch { return { files: [], skippedFolder: false }; }
 		if (stat.isFile()) return { files: [{ path: reference, file: readable }], skippedFolder: false };
 		if (!stat.isDirectory()) return { files: [], skippedFolder: false };
-		const inside = path.relative(fs.existsSync(this.env.attachmentsDir) ? fs.realpathSync(this.env.attachmentsDir) : this.env.attachmentsDir, readable);
+		const inside = path.relative(fs.existsSync(/* turbopackIgnore: true */ this.env.attachmentsDir) ? fs.realpathSync(/* turbopackIgnore: true */ this.env.attachmentsDir) : this.env.attachmentsDir, readable);
 		if (inside.startsWith("..") || path.isAbsolute(inside)) return { files: [], skippedFolder: true };
 		const root = reference.replace(/[\\/]+$/, "");
 		const files: Array<{ path: string; file: string }> = [];
 		const walk = (dir: string, prefix: string) => {
 			for (const entry of safeDirents(dir)) {
 				if (files.length >= MAX_FOLDER_FILES) return;
-				const next = path.join(dir, entry.name);
+				const next = path.join(/* turbopackIgnore: true */ dir, entry.name);
 				if (entry.isDirectory()) walk(next, `${prefix}/${entry.name}`);
 				else if (entry.isFile() && this.env.readablePath(next)) files.push({ path: `${prefix}/${entry.name}`, file: next });
 			}
@@ -472,16 +472,16 @@ function partsEqual(a: Parts, b: Parts): boolean {
 }
 
 function listDir(dir: string): string[] {
-	try { return fs.readdirSync(dir).filter((name) => !name.includes(TEMP_MARKER)); } catch { return []; }
+	try { return fs.readdirSync(/* turbopackIgnore: true */ dir).filter((name) => !name.includes(TEMP_MARKER)); } catch { return []; }
 }
 
 function safeDirents(dir: string): fs.Dirent[] {
-	try { return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; }
+	try { return fs.readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; }
 }
 
 export function chatTitle(file: string): string | null {
 	try {
-		const title = (JSON.parse(fs.readFileSync(file, "utf-8")) as { title?: unknown }).title;
+		const title = (JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8")) as { title?: unknown }).title;
 		return typeof title === "string" ? title : null;
 	} catch { return null; }
 }
@@ -489,7 +489,7 @@ export function chatTitle(file: string): string | null {
 /** SHA-256 of a file read as a stream, for files too large to hold in memory comfortably. */
 export async function hashFileStream(file: string): Promise<string> {
 	const hash = createHash("sha256");
-	for await (const chunk of fs.createReadStream(file)) hash.update(chunk as Buffer);
+	for await (const chunk of fs.createReadStream(/* turbopackIgnore: true */ file)) hash.update(chunk as Buffer);
 	return hash.digest("hex");
 }
 
@@ -498,9 +498,9 @@ export function folderBytes(dir: string, skip: ReadonlySet<string> = new Set()):
 	let total = 0;
 	for (const entry of safeDirents(dir)) {
 		if (skip.has(entry.name)) continue;
-		const next = path.join(dir, entry.name);
+		const next = path.join(/* turbopackIgnore: true */ dir, entry.name);
 		if (entry.isDirectory()) total += folderBytes(next);
-		else if (entry.isFile()) total += fs.statSync(next, { throwIfNoEntry: false })?.size ?? 0;
+		else if (entry.isFile()) total += fs.statSync(/* turbopackIgnore: true */ next, { throwIfNoEntry: false })?.size ?? 0;
 	}
 	return total;
 }

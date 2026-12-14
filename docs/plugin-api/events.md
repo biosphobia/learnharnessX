@@ -65,6 +65,9 @@ export interface ServerEvents {
     "plugins-changed": {
         communityEnabled?: boolean;
     };
+    "sync-changed": {
+        applied?: string;
+    };
     "plugin-message": {
         pluginId: string;
         topic: string;
@@ -94,6 +97,8 @@ export interface ServerEvents {
 - ["side-chats-changed".chatId](#serverevents-side-chats-changedchatid)
 - ["plugins-changed"](#serverevents-plugins-changed)
 - ["plugins-changed".communityEnabled](#serverevents-plugins-changedcommunityenabled)
+- ["sync-changed"](#serverevents-sync-changed)
+- ["sync-changed".applied](#serverevents-sync-changedapplied)
 - ["plugin-message"](#serverevents-plugin-message)
 - ["plugin-message".pluginId](#serverevents-plugin-messagepluginid)
 - ["plugin-message".topic](#serverevents-plugin-messagetopic)
@@ -257,6 +262,24 @@ Explicit false fences community execution before any refetch.
 
 ```ts
 communityEnabled?: boolean;
+```
+
+### ServerEvents "sync-changed"
+
+Sync status changed, or sync applied changes from another device
+(`applied` names what: "session", "settings", "graph", ...). Refetch
+GET /api/sync-control for the status.
+
+```ts
+"sync-changed": {
+    applied?: string;
+};
+```
+
+### ServerEvents "sync-changed".applied
+
+```ts
+applied?: string;
 ```
 
 ### ServerEvents "plugin-message"

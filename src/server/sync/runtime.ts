@@ -84,7 +84,7 @@ function environment(): SyncEnv {
 }
 
 function freeBytes(dir: string): number {
-	const stat = fs.statfsSync(dir);
+	const stat = fs.statfsSync(/* turbopackIgnore: true */ dir);
 	return stat.bavail * stat.bsize;
 }
 
@@ -107,7 +107,7 @@ function start(): SyncRuntime {
 		for (const name of WATCHED) {
 			if (watchers.has(name)) continue;
 			try {
-				const watcher = fs.watch(path.join(/* turbopackIgnore: true */ PATHS.data, name), (_event, file) => {
+				const watcher = fs.watch(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ PATHS.data, name), (_event, file) => {
 					// In the data folder itself only settings.json matters; sync's own folder must never wake sync.
 					if (name === "" && file !== "settings.json") return;
 					kick(LOCAL_CHANGE_DELAY_MS);

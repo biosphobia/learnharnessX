@@ -1,18 +1,21 @@
 import type { PluginFrontendContext, PluginSurfaceTarget, PluginUi } from "learnharness-plugin-api";
 import { Scope } from "./dom.ts";
+import { registerCalculator } from "./calculator.ts";
 import { mountGallery } from "./gallery.ts";
-import { openSurfaceDemo } from "./surfaces.ts";
+import { openSurfaceDemo, registerPanelDemos } from "./surfaces.ts";
 
 export const REQUIRED_UI_METHODS = [
   "mountModelPicker", "mountThinkingPicker", "mountKnowledgePicker", "mountComposer",
   "mountDictation", "mountStandardComposer", "mountButton", "mountBadge", "mountSettingsRows",
-  "mountMarkdown", "mountTree", "mountWorkerResult", "openMenu", "openDialog", "openSurface",
+  "mountToggle", "mountSelect", "mountSlider", "mountSegmentedControl", "mountCheckbox", "mountInput", "mountTextarea", "mountDisclosure",
+  "mountOptionList", "mountAnsweredOptions", "mountConfidencePicker", "mountConfidenceReadout",
+  "mountMarkdown", "mountTree", "mountWorkerResult", "openMenu", "openPopover", "openDialog", "openSurface", "openSidePanel",
   "openSessionPanel",
 ] as const satisfies readonly (keyof PluginUi)[];
 
 export function activate(ctx: PluginFrontendContext): () => void {
   const missing = REQUIRED_UI_METHODS.filter(method => typeof ctx.ui?.[method] !== "function");
-  for (const method of ["registerView", "registerAction", "placeAction"] as const) {
+  for (const method of ["registerView", "registerSidePanel", "registerAction", "placeAction", "registerTopBarItem"] as const) {
     if (typeof ctx[method] !== "function") missingCapabilities(method);
   }
   if (missing.length) missingCapabilities(missing.map(method => `ui.${method}`).join(", "));
@@ -20,7 +23,8 @@ export function activate(ctx: PluginFrontendContext): () => void {
   if (scope.signal.aborted) return scope.dispose;
   // Targets identify mounted page lifetimes. Retired pages must not be retained.
   const surfaces = new WeakMap<PluginSurfaceTarget, ReturnType<typeof openSurfaceDemo>>();
-  scope.own(ctx.registerView({ id: "gallery", name: "UI Showcase", mount: (root, signal) => mountGallery(root, ctx, signal) }));
+  const panels = registerPanelDemos(ctx);
+  scope.own(ctx.registerView({ id: "gallery", name: "UI Showcase", mount: (root, signal) => mountGallery(root, ctx, signal, panels) }));
   scope.own(ctx.registerAction({ id: "open-gallery", name: "UI Showcase", run: () => ctx.app.openView("gallery") }));
   scope.own(ctx.placeAction({ id: "gallery-sidebar", actionId: "open-gallery", location: "sidebar" }));
   scope.own(ctx.registerAction({
@@ -45,19 +49,27 @@ export function activate(ctx: PluginFrontendContext): () => void {
     },
   }));
   scope.own(ctx.placeAction({ id: "surface-topbar", actionId: "open-surface", location: "top-bar", sessions: ["teaching", "practice"] }));
+  scope.own(ctx.registerAction({ id: "open-panel", name: "UI Showcase panel", run(context) {
+    if (scope.signal.aborted) return;
+    if (context.surface === "session") panels.reader.open(context.surfaceTarget);
+    // Gallery and graph actions have no explicit target; capture their live view now.
+    else panels.reader.open();
+  } }));
+  scope.own(ctx.placeAction({ id: "panel-topbar", actionId: "open-panel", location: "top-bar", sessions: ["teaching", "practice"], views: ["gallery"] }));
+  scope.own(ctx.placeAction({ id: "panel-graph", actionId: "open-panel", location: "graph" }));
   // A session pane sits beside the session instead of covering it; the host owns
   // its divider, full-page toggle and close button. One pane per page target.
-  const panels = new WeakMap<PluginSurfaceTarget, { dispose(): void }>();
+  const sessionPanes = new WeakMap<PluginSurfaceTarget, { dispose(): void }>();
   scope.own(ctx.registerAction({
-    id: "open-panel", name: "UI Showcase pane",
+    id: "open-session-pane", name: "UI Showcase pane",
     run(context) {
       if (context.placement !== "top-bar" || context.surface !== "session") {
         throw new Error("UI Showcase pane requires a native session top-bar context.");
       }
       if (scope.signal.aborted) return;
-      const target = context.surfaceTarget, existing = panels.get(target);
+      const target = context.surfaceTarget, existing = sessionPanes.get(target);
       if (existing) {
-        panels.delete(target);
+        sessionPanes.delete(target);
         existing.dispose();
         return;
       }
@@ -70,12 +82,13 @@ export function activate(ctx: PluginFrontendContext): () => void {
           container.append(body);
           return () => body.remove();
         },
-        onClose: () => { if (panels.get(target) === handle) panels.delete(target); },
+        onClose: () => { if (sessionPanes.get(target) === handle) sessionPanes.delete(target); },
       }, { signal: scope.signal });
-      panels.set(target, handle);
+      sessionPanes.set(target, handle);
     },
   }));
-  scope.own(ctx.placeAction({ id: "panel-topbar", actionId: "open-panel", location: "top-bar", sessions: ["teaching", "practice"] }));
+  scope.own(ctx.placeAction({ id: "session-pane-topbar", actionId: "open-session-pane", location: "top-bar", sessions: ["teaching", "practice"] }));
+  scope.own(registerCalculator(ctx));
   return scope.dispose;
 }
 
