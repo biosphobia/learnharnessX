@@ -28,8 +28,8 @@ import { nativeSubscriptionId, nativeSubscriptionConnected, nativeSubscriptionMo
 
 export async function refreshConnectionCatalog(provider?: string, { notifyCatalogReaders = true } = {}): Promise<void> {
 	await Promise.all([
-		// The subscription bridge still trusts only the bundled OpenAI catalog.
-		!provider || provider === "chatgpt" ? refreshChatGPTModels(getBuiltinModels("openai").filter((m): m is Model<"openai-responses"> => m.api === "openai-responses"), notifyCatalogReaders) : Promise.resolve(),
+		// Only account-listed slugs can be admitted by the bridge.
+		!provider || provider === "chatgpt" ? refreshChatGPTModels(subscriptionCatalog(), notifyCatalogReaders) : Promise.resolve(),
 		!provider || nativeSubscriptionId(provider) ? refreshSubscriptionModels() : Promise.resolve(),
 	]);
 }
@@ -360,4 +360,16 @@ export function clampChatLevel(settings: ChatSettings, strong: EffectiveSlot | n
 	const id = settings.model?.id ?? strong?.id;
 	if (!provider || !id) return settings;
 	return { ...settings, thinkingLevel: clampLevelFor(provider, id, settings.thinkingLevel) };
+}
+
+// The pinned SDK predates 6.3. Reuse the Astra Responses transport only
+// when the Android user's subscription itself lists the exact new slug.
+function subscriptionCatalog() {
+	const models = getBuiltinModels("openai").filter((m): m is Model<"openai-responses"> => m.api === "openai-responses");
+	const astra = models.find(m => m.id === "gpt-6.2-astra");
+	if (process.env.LH_ANDROID_HOST === "1" && astra && !models.some(m => m.id === "gpt-6.3-astra")) {
+		models.push({ ...astra, id: "gpt-6.3-astra", name: "GPT-6.3 Astra",
+			contextWindow: Math.min(astra.contextWindow, 272000), maxTokens: Math.min(astra.maxTokens, 128000) });
+	}
+	return models;
 }

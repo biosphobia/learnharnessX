@@ -69,7 +69,7 @@ const STORAGE_KEY = "lh:sidebar-open";
 import type { ChatGPTControlBridge, NativeSubscriptionControlBridge } from "@/src/core";
 import type { UpdateState } from "@/components/settings/update-settings.tsx";
 import { FilePathDropZone } from "@/components/file-path-drop-zone";
-import { isAndroidHost } from "@/components/host-platform";
+import { isAndroidHost, useAndroidHost } from "@/components/host-platform";
 import { TouchHost } from "@/components/touch-host";
 import { usePhoneLayout } from "@/components/use-viewport";
 import { registerBackHandler } from "@/components/host-back";
@@ -1089,6 +1089,7 @@ function SessionsSidebar() {
 					    populates and grows when processes run. The session list is
 					    flex-1, so this pins to the bottom. Sidebar closed = the
 					    learner opted out (no ambient signal, user decision). */}
+					<StudyLink />
 					<ActivitySection />
 
 					{/* Settings entry (settings-app wave): same row language as
@@ -1296,4 +1297,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		</HostContentRootContext.Provider>
 		</HostRouteLifetimeProvider>
 	);
+}
+
+function StudyLink() {
+	return useAndroidHost() ? <a className="block rounded-lg px-3 py-3 text-sm font-medium hover:bg-black/5" href="/study">Study plan ↗</a> : null;
 }
