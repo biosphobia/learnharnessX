@@ -10,7 +10,7 @@ Open **Study plan** above Activity in the Android sidebar. Under **Plan**, enter
 
 ## Data and scope
 
-The device stores the study record in its private data directory as android-study.json. Existing chats, sync formats and drawing tools stay unchanged. New scheduling records and papers are local to this Android installation. They are not included in basic Android–iPad sync. Keep the app installed. Removing it deletes private data.
+The device stores the study record in its private data directory as android-study.json. Existing chats, sync formats and drawing tools stay unchanged. Use the full notebook handoff described in [Coach mobile](coach-mobile.md) for scheduling records and papers. Legacy Markdown exchange omits these fields. Keep the app installed. Removing it deletes private data.
 
 The selected model receives relevant study history, practice documents and optionally up to 12,000 characters from the linked session during lessons. Exam generation gets either the selected reserved paper or practice documents. Only marking gets the matching key. Files are copied into the study record. Removing a file does not erase earlier responses or exam questions derived from it.
 

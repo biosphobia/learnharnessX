@@ -1,3 +1,4 @@
+import { receive, transfer } from "./study-transfer.ts";
 import "./web-subscriptions.ts";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -16,8 +17,13 @@ import { applyReply, prepare, requestSchema } from "../core/android-study/coach.
 
 // File bodies and private marking guides stay in the on-device Node host.
 function view(db: Ledger) {
+	const c = db.courses[db.active]!,
+		exam = c.exams.at(-1);
+	const paper = exam && !exam.end ? c.files.find((f) => f.id === exam.paper && f.kind === "reserved") : undefined;
 	return {
 		...db,
+		transfer: undefined,
+		paperPages: paper?.images ?? (paper?.image ? [paper.image] : undefined),
 		courses: db.courses.map((c) => ({
 			...c,
 			files: c.files.map((f) => ({ id: f.id, name: f.name, kind: f.kind, text: "" })),
@@ -46,6 +52,14 @@ export async function androidStudy(req: Request) {
 			at = Date.now();
 		if (db.version !== 1) throw Error("Unsupported study file. Saved data left intact.");
 		if (req.method === "GET") {
+			if (new URL(req.url).searchParams.has("export")) {
+				return Response.json(transfer(db), {
+					headers: {
+						"Cache-Control": "no-store",
+						"Content-Disposition": 'attachment; filename="Coach-' + Date.now() + '.json"',
+					},
+				});
+			}
 			await refreshConnectionCatalog("chatgpt", { notifyCatalogReaders: false });
 			return Response.json(
 				{
@@ -60,8 +74,15 @@ export async function androidStudy(req: Request) {
 			return failure("Study plan changed. Reopen it before saving.", 409);
 		const e = c.exams.at(-1);
 		if (req.headers.get("content-type")?.startsWith("multipart/form-data")) {
-			const form = await req.formData(),
-				file = form.get("file"),
+			const form = await req.formData();
+			if (form.get("kind") === "handoff") {
+				const file = form.get("file");
+				if (!(file instanceof File) || file.size > 100000000) throw Error("Select a Coach transfer under 100 MB.");
+				const next = receive(db, JSON.parse(await file.text()));
+				if (next !== db && !saveStudy(next, true)) return failure("Study changed during transfer. Try again.", 409);
+				return Response.json({ db: view(next), imported: true });
+			}
+			const file = form.get("file"),
 				kind = z.enum(["guide", "sample", "reserved", "key"]).parse(form.get("kind"));
 			if (!(file instanceof File) || !file.size || file.size > 9_000_000) throw Error("Select a file under 9 MB.");
 			const bytes = new Uint8Array(await file.arrayBuffer());
@@ -109,7 +130,9 @@ export async function androidStudy(req: Request) {
 						.max(e.items.length - 1)
 						.parse(body.index);
 					if (left(e, at) > 0) e.items[e.index]!.answer = z.string().max(20000).parse(body.answer);
-					move(e, i, at, body.submit === true);
+					if (left(e, at) > 0 && body.photo !== undefined)
+						e.items[e.index]!.photo = requestSchema.shape.photo.parse(body.photo);
+					if (i !== e.index || body.submit || !left(e, at)) move(e, i, at, body.submit === true);
 					break;
 				}
 				case "turn": {

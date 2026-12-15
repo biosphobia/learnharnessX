@@ -9,12 +9,15 @@ plugins {
 val appVersion: String = (JsonSlurper().parse(rootProject.file("../package.json")) as Map<*, *>)["version"] as String
 val versionParts = appVersion.split("-")[0].split(".").map { it.toInt() }
 
+val coachStandalone = project.hasProperty("coachStandalone")
+
 android {
 	namespace = "ai.learnharness.android"
 	compileSdk = 35
 
 	defaultConfig {
-		applicationId = "ai.learnharness.android"
+		applicationId = if (coachStandalone) "ai.learnharness.coach" else "ai.learnharness.android"
+		manifestPlaceholders["appLabel"] = if (coachStandalone) "Coach Study" else "@string/app_name"
 		minSdk = 26
 		targetSdk = 35
 		versionName = appVersion
@@ -60,7 +63,7 @@ android {
 		release {
 			isMinifyEnabled = false
 			signingConfig = signingConfigs.findByName("release")
-			if (findProperty("lhUpdateFeed") == null) {
+			if (!coachStandalone && findProperty("lhUpdateFeed") == null) {
 				buildConfigField("String", "UPDATE_FEED", "\"https://api.github.com/repos/biosphobia/learnharnessX/releases?per_page=30\"")
 			}
 		}

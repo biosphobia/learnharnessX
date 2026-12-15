@@ -31,7 +31,25 @@ const style = `
 `;
 type Body = Record<string, unknown> | FormData;
 type Meta = { chats: { id: string; title: string }[]; models: string[] };
+async function photograph(file: File) {
+	const source = await createImageBitmap(file);
+	try {
+		const canvas = document.createElement("canvas"),
+			scale = Math.min(1, 1800 / Math.max(source.width, source.height));
+		canvas.width = Math.round(scale * source.width);
+		canvas.height = Math.round(scale * source.height);
+		const ctx = canvas.getContext("2d")!;
+		ctx.fillStyle = "white";
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+		return canvas.toDataURL("image/jpeg", 0.85);
+	} finally {
+		source.close();
+	}
+}
 export default function AndroidStudy() {
+	const [photo, setPhoto] = useState<string>(),
+		[message, note] = useState("");
 	const [db, set] = useState<Ledger>(),
 		[meta, setMeta] = useState<Meta>({ chats: [], models: [] }),
 		[tab, show] = useState("Today"),
@@ -59,7 +77,7 @@ export default function AndroidStudy() {
 		try {
 			const form = body instanceof FormData;
 			const res = await fetch(
-				"/api/android-study",
+				body instanceof FormData && body.get("kind") === "handoff" ? "/api/android-study/import" : "/api/android-study",
 				body
 					? {
 							method: "POST",
@@ -77,10 +95,26 @@ export default function AndroidStudy() {
 				active = next.courses[next.active]!,
 				exam = active.exams.at(-1);
 			if (!body) setMeta(result);
-			if (!body || (!form && body.op !== "move") || exam?.index !== e?.index || exam?.end)
+			if (result.imported) {
+				if (root.current) root.current.querySelector("details")?.removeAttribute("open");
+				type("");
+				setPhoto(undefined);
+				pick("");
+				rate("Unrated");
+				note(
+					"Notebook loaded · " +
+						next.courses.length +
+						" subjects · " +
+						Math.floor(next.work.reduce((n, w) => n + w.seconds, 0) / 60) +
+						" min recorded",
+				);
+				go(exam && exam.percent === undefined ? "Exam" : "Today");
+			}
+			if (result.imported || !body || (!form && body.op !== "move") || exam?.index !== e?.index || exam?.end)
 				edit(exam?.items[exam.index]?.answer ?? "");
 			if (body && !form && ["new", "select", "turn"].includes(String(body.op))) {
 				type("");
+				setPhoto(undefined);
 				rate("Unrated");
 				pick("");
 			}
@@ -107,13 +141,8 @@ export default function AndroidStudy() {
 		const id = setInterval(() => tick(Date.now()), 500);
 		return () => clearInterval(id);
 	}, [running]);
-	useEffect(() => {
-		if (!running || busy || error) return;
-		if (!left(e, now)) {
-			void move(e.index, true);
-			return;
-		}
-	}, [now, busy, running, error]);
+	// At expiry the server refuses further edits. Submit explicitly so that
+	// merely opening a device left behind never creates a conflicting revision.
 	useEffect(() => {
 		if (!running || busy || error || draft === e.items[e.index]?.answer) return;
 		const id = setTimeout(() => void move(e.index), 450);
@@ -136,6 +165,7 @@ export default function AndroidStudy() {
 			{
 				op: "turn",
 				action,
+				photo: ["Check my work", "Ask", "Hint"].includes(action) ? photo : undefined,
 				answer: ["Check my work", "Ask", "Hint"].includes(action) ? answer : "",
 				confidence,
 				...more,
@@ -147,6 +177,30 @@ export default function AndroidStudy() {
 		<button key={action} className={main ? "go" : ""} onClick={() => turn(action)}>
 			{action}
 		</button>
+	);
+	const paperInput = (
+		<label>
+			Photograph your working
+			<input
+				type="file"
+				accept="image/*"
+				disabled={busy || (running && !left(e, now))}
+				onChange={async (ev) => {
+					const file = ev.target.files?.[0];
+					ev.target.value = "";
+					if (!file) return;
+					try {
+						const image = await photograph(file);
+						if (running) {
+							if (lock.current) throw Error("Wait for the current save and reselect your photo.");
+							await send({ op: "move", answer: draft, index: e.index, photo: image });
+						} else setPhoto(image);
+					} catch {
+						warn("Could not attach the image. Wait for saving to finish, then choose a JPEG.");
+					}
+				}}
+			/>
+		</label>
 	);
 	const seconds = e ? left(e, now) : 0;
 	const topic = (id: string) => {
@@ -184,6 +238,35 @@ export default function AndroidStudy() {
 					<a href="/">← Sessions</a>
 					<small style={{ marginLeft: "auto" }}>COACH / STUDY</small>
 				</div>
+				<details>
+					<summary>Switch devices · iPad / Android</summary>
+					<p>
+						Save a private copy in Downloads, then open it on the other device. Use one device at a time. The exam clock
+						keeps running.
+					</p>
+					<p>Includes work, photos, papers and keys. Keep this file private. Submit unsent practice drafts first.</p>
+					{busy || (running && draft !== e.items[e.index]!.answer) ? (
+						<p>Wait for saving to finish.</p>
+					) : (
+						<a href="/api/android-study?export=1" download={"Coach-" + Date.now() + ".json"}>
+							Export notebook
+						</a>
+					)}
+					<form
+						onSubmit={(ev) => {
+							ev.preventDefault();
+							if (confirm("Load the selected notebook? A local backup is kept. Conflicting versions are refused."))
+								void send(new FormData(ev.currentTarget));
+						}}
+					>
+						<input type="hidden" name="kind" value="handoff" />
+						<input aria-label="Coach notebook" type="file" name="file" accept=".json,application/json" required />
+						<button disabled={busy || (running && draft !== e.items[e.index]!.answer) || !!photo || !!answer}>
+							Import notebook
+						</button>
+					</form>
+				</details>
+				{message && <p role="status">{message}</p>}
 				<fieldset disabled={busy && !running}>
 					{!running && (
 						<>
@@ -244,6 +327,7 @@ export default function AndroidStudy() {
 											{c.history.slice(0, -1).map((h, i) => (
 												<p key={i}>
 													<b>{h.speaker}</b> {h.text}
+													{h.photo && <img alt="Paper working" src={h.photo} />}
 												</p>
 											))}
 										</details>
@@ -264,6 +348,13 @@ export default function AndroidStudy() {
 												value={answer}
 												onChange={(ev) => type(ev.target.value)}
 											/>
+											{paperInput}
+											{photo && (
+												<>
+													<img alt="Attached working" src={photo} />
+													<button onClick={() => setPhoto(undefined)}>Remove photo</button>
+												</>
+											)}
 											<label>
 												Confidence
 												<select value={confidence} onChange={(ev) => rate(ev.target.value)}>
@@ -457,7 +548,19 @@ export default function AndroidStudy() {
 											{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
 										</h1>
 									</section>
+									{!seconds && <p>Time is up. Tap Submit to lock in saved work and mark it.</p>}
+									{e.paper && (
+										<details>
+											<summary>Original exam pages</summary>
+											{db.paperPages?.map((src, i) => (
+												<img src={src} key={i} alt={"Exam page " + (i + 1)} />
+											))}
+										</details>
+									)}
 									<HostMarkdown text={e.items[e.index]!.question} />
+									{e.items[e.index]!.preview && <img alt="Pencil work" src={e.items[e.index]!.preview} />}
+									{e.items[e.index]!.photo && <img alt="Paper work" src={e.items[e.index]!.photo} />}
+									{paperInput}
 									<textarea
 										rows={6}
 										disabled={!seconds}
@@ -545,6 +648,8 @@ export default function AndroidStudy() {
 														</small>
 														<HostMarkdown text={q.question} />
 														<p>{q.answer}</p>
+														{q.photo && <img alt="Paper answer" src={q.photo} />}
+														{q.preview && <img alt="Pencil answer" src={q.preview} />}
 														<HostMarkdown text={q.feedback || ""} />
 													</section>
 												))}

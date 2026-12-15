@@ -67,3 +67,5 @@ export { claudeCodeInstallationResponse } from "./claude-code.ts";
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export { androidStudy } from "./android-study.ts";
+
+export { apiRequestRefusal as studyRequestRefusal } from "./desktop-access.ts";

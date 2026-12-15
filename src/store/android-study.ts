@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PATHS } from "../../config.ts";
@@ -11,9 +12,17 @@ export function readStudy(): Ledger {
 	return db;
 }
 // One on-device Node process. Do not await between comparing the revision and replacing the file.
-export function saveStudy(db: Ledger) {
+export function saveStudy(db: Ledger, importing = false) {
 	if (db.revision !== readStudy().revision) return false;
 	fs.mkdirSync(PATHS.data, { recursive: true });
+	if (importing && fs.existsSync(location)) {
+		const backup = path.join(/* turbopackIgnore: true */ PATHS.data, "before-transfer-" + randomUUID() + ".json");
+		writeFileAtomicSync(backup, fs.readFileSync(location, "utf8"), { mode: 0o600 });
+	}
+	if (!importing) {
+		const prev = db.transfer;
+		db.transfer = { ...prev, head: randomUUID().toUpperCase(), parents: prev ? [...prev.parents, prev.head] : [] };
+	}
 	writeFileAtomicSync(location, JSON.stringify({ ...db, revision: db.revision + 1 }), { mode: 0o600 });
 	db.revision++;
 	return true;

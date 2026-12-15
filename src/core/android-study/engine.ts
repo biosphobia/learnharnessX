@@ -41,6 +41,8 @@ export interface Skill extends Topic {
 	lastPass?: number;
 }
 export interface Item {
+	photo?: string;
+	preview?: string;
 	question: string;
 	rubric: string;
 	marks: number;
@@ -68,6 +70,7 @@ export interface Source {
 	kind: "guide" | "sample" | "reserved" | "key";
 	text: string;
 	image?: string;
+	images?: string[];
 }
 export interface Course {
 	id: string;
@@ -79,20 +82,22 @@ export interface Course {
 	share: number;
 	route: string[];
 	files: Source[];
-	history: { speaker: string; text: string }[];
+	history: { photo?: string; speaker: string; text: string }[];
 	exams: Exam[];
 	quiet: boolean;
 	exercise?: { start: number; review: boolean; help: boolean; method: string; targets: string[] };
 	chat?: string;
 }
 export interface Ledger {
+	paperPages?: string[];
+	transfer?: { head: string; parents: string[]; original?: unknown };
 	model?: string;
 	version: 1;
 	revision: number;
 	courses: Course[];
 	active: number;
 	skills: Record<string, Skill>;
-	work: { at: number; seconds: number; review: boolean }[];
+	work: { subject?: string; at: number; seconds: number; review: boolean }[];
 	tone: string;
 }
 export function course(id: string, goal = ""): Course {
@@ -219,7 +224,7 @@ export function assess(
 		});
 		if (!c.route.includes(id) && !exercise?.targets.includes(id)) c.route.push(id);
 	}
-	if (seen.size || exercise) db.work.push({ at, seconds: elapsed, review: exercise?.review ?? false });
+	if (seen.size || exercise) db.work.push({ subject: c.id, at, seconds: elapsed, review: exercise?.review ?? false });
 }
 export function level(s: Skill) {
 	const last = s.attempts.at(-1);
@@ -348,7 +353,7 @@ export function left(ex: Exam, now: number) {
 export function move(ex: Exam, i: number, now: number, submit = false) {
 	if (ex.end || !ex.items[i]) return;
 	const until = Math.min(ex.start + ex.minutes * 60000, now);
-	ex.items[ex.index]!.seconds += Math.max(0, Math.round((until - ex.touched) / 1000));
+	ex.items[ex.index]!.seconds += Math.max(0, Math.floor((until - ex.touched) / 1000));
 	ex.index = i;
 	ex.touched = until;
 	if (submit || left(ex, now) === 0) ex.end = until;
@@ -363,7 +368,8 @@ export function grade(ex: Exam, rows: Grade[]) {
 		if (!row || !Number.isInteger(row.score) || row.score < 0 || row.score > q.marks || seen.has(row.number))
 			throw Error("Invalid marks");
 		seen.add(row.number);
-		if (!q.answer.trim()) return { ...q, score: 0, category: "Unanswered", feedback: "No work submitted." };
+		if (!q.answer.trim() && !q.photo && !q.preview)
+			return { ...q, score: 0, category: "Unanswered", feedback: "No work submitted." };
 		checks.push(...(row.checks ?? []));
 		return { ...q, score: row.score, category: row.category, feedback: row.feedback };
 	});
