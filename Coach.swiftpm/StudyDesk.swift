@@ -12,41 +12,47 @@ struct StudyDesk:View {
         let plan = DailyPlan(s.book)
         NavigationStack {
             Form {
-                Section {
-                    TextField("Learning goal or exam",text:$s.lesson.goal,axis:.vertical).font(.headline)
-                    HStack {
-                        metric("Today",plan.minutes)
-                        metric("Review",plan.reviewMinutes)
-                        metric("Advance",max(0,plan.minutes-plan.reviewMinutes))
+                UECView(s:s) { dismiss() }
+                if s.course.uec?.oral == nil {
+                    Section {
+                        TextField("Learning goal or exam",text:$s.lesson.goal,axis:.vertical).font(.headline)
+                        HStack {
+                            metric("Today",plan.minutes)
+                            metric("Review",plan.reviewMinutes)
+                            metric("Advance",max(0,plan.minutes-plan.reviewMinutes))
+                        }
+                        if s.course.uec == nil { Text(plan.status).font(.subheadline.bold()) }
+                        Text("\(plan.due.count) skills due · \(plan.picks.count) fit the estimated review time. Remaining skills stay in the queue.").font(.footnote)
+                        if let days = plan.days { Text("\(max(0,days)) days left · target \(s.course.settings.target)%") }
+                        if s.course.uec == nil {
+                            Text("Remaining study work ≈ \(plan.remaining) min. Estimates use assessed skills and wall time between questions and submissions, including pauses.").font(.caption).foregroundStyle(.secondary)
+                            Button(s.course.route.isEmpty ? "Diagnose and map my goal" : "Continue studying") { run(s.course.route.isEmpty ? .diagnose : .daily) }
+                                .buttonStyle(.borderedProminent).disabled(s.busy || s.lesson.goal.isEmpty)
+                        }
+                        if !plan.due.isEmpty { Button("Extra mixed review") { run(.review) } }
+                    } header: { Text("Today") }
+                    Section("Progress") {
+                        NavigationLink("Skills, prerequisites and mistakes") { SkillsView(s:s) }
+                        NavigationLink("Mock exams and results") { ExamsView(s:s) }
+                        Text(s.course.trend).font(.footnote)
+                        Text(s.course.forecast()).font(.footnote).foregroundStyle(.secondary)
+                        if s.course.uec == nil && !plan.next.isEmpty {
+                            Text("Priority topics").font(.caption).foregroundStyle(.secondary)
+                            ForEach(Array(plan.next.prefix(4))) { c in Text(c.name) }
+                        }
                     }
-                    Text(plan.status).font(.subheadline.bold())
-                    Text("\(plan.due.count) skills due · \(plan.picks.count) fit the estimated review time. Remaining skills stay in the queue.").font(.footnote)
-                    if let days = plan.days { Text("\(max(0,days)) days left · target \(s.course.settings.target)%") }
-                    Text("Remaining study work ≈ \(plan.remaining) min. Estimates use assessed skills and wall time between questions and submissions, including pauses.").font(.caption).foregroundStyle(.secondary)
-                    Button(s.course.route.isEmpty ? "Diagnose and map my goal" : "Continue studying") { run(s.course.route.isEmpty ? .diagnose : .daily) }
-                        .buttonStyle(.borderedProminent).disabled(s.busy || s.lesson.goal.isEmpty)
-                    if !plan.due.isEmpty { Button("Extra mixed review") { run(.review) } }
-                } header: { Text("Today") }
+                    Section("Training") {
+                        Toggle("Independent mode",isOn:$s.course.quiet)
+                        Text("After a question, Coach waits for Check. Disable this mode to request guidance.").font(.footnote)
+                        ForEach([Action.explainBack,.contrast,.compare,.independent,.diagnose],id:\.rawValue) { a in
+                            Button(a.rawValue) { run(a) }.disabled(s.busy || s.independent)
+                        }
+                    }
+                    schedule
+                    sources
+                }
+                NavigationLink("Study timer and marks") { StudyTimerView(s:s) }
                 NavigationLink("Switch devices") { HandoffView(s:s) }
-                Section("Progress") {
-                    NavigationLink("Skills, prerequisites and mistakes") { SkillsView(s:s) }
-                    NavigationLink("Mock exams and results") { ExamsView(s:s) }
-                    Text(s.course.trend).font(.footnote)
-                    Text(s.course.forecast()).font(.footnote).foregroundStyle(.secondary)
-                    if !plan.next.isEmpty {
-                        Text("Priority topics").font(.caption).foregroundStyle(.secondary)
-                        ForEach(Array(plan.next.prefix(4))) { c in Text(c.name) }
-                    }
-                }
-                Section("Training") {
-                    Toggle("Independent mode",isOn:$s.course.quiet)
-                    Text("After a question, Coach waits for Check. Disable this mode to request guidance.").font(.footnote)
-                    ForEach([Action.explainBack,.contrast,.compare,.independent,.diagnose],id:\.rawValue) { a in
-                        Button(a.rawValue) { run(a) }.disabled(s.busy || s.independent)
-                    }
-                }
-                schedule
-                sources
             }
             .navigationTitle("Study plan").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }

@@ -6,6 +6,8 @@ struct ExamItem:Codable,Identifiable {
     var rubric:String
     var answer = SheetData()
     var photo:Data?
+    var photos:[TaggedPhoto]?
+    var hasPhotos:Bool { photo != nil || photos?.isEmpty == false }
     var preview:String?
     var seconds = 0
     var score:Int?
@@ -72,7 +74,7 @@ extension MockExam {
             guard (1...questions.count).contains(row.number),seen.insert(row.number).inserted else { throw Failure("Check question numbering.") }
             let i = row.number-1
             guard (0...questions[i].marks).contains(row.score) else { throw Failure("Invalid marks. The grade was not saved.") }
-            let empty = questions[i].photo == nil && questions[i].answer.ink.isEmpty && questions[i].answer.typed.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            let empty = !questions[i].hasPhotos && questions[i].answer.ink.isEmpty && questions[i].answer.typed.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             revised[i].score = empty ? 0 : row.score
             revised[i].category = empty ? "Unanswered" : row.category
             revised[i].feedback = empty ? "No work submitted." : row.feedback

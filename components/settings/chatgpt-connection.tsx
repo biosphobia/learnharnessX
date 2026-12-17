@@ -101,7 +101,10 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			if (!owns(attempt)) return;
 			const current = next.accounts.find((a) => a.id === account.id && a.id === next.activeId && a.connected);
 			if (replyFailure || next.error || next.pending || !next.available || !current || (attempt.backgroundDirty && next.allowBackgroundUse !== attempt.background)) setError(replyFailure || next.error || CONTROL_ERROR);
-			else if (dialogRef.current === attempt.dialog) showDialog(null);
+			else if (dialogRef.current === attempt.dialog) {
+				showDialog(null);
+				if (window.lh?.platform === "android") window.dispatchEvent(new Event("coach-connected"));
+			}
 		} catch { if (owns(attempt)) setError(CONTROL_ERROR); }
 		finally { finish(attempt); }
 	}
@@ -134,7 +137,16 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		};
 		void refresh();
 		const off = bridge?.onChange(() => void refresh());
-		return () => { mounted.current = false; generation.current++; loginAttempt.current = null; off?.(); };
+		const resume = () => {
+			if (window.lh?.platform === "android" && document.visibilityState === "visible" && statusRef.current.pending) void refresh();
+		};
+		document.addEventListener("visibilitychange", resume);
+		window.addEventListener("focus",resume);
+		return () => {
+			document.removeEventListener("visibilitychange",resume);
+			window.removeEventListener("focus",resume);
+			mounted.current = false; generation.current++; loginAttempt.current = null; off?.();
+		};
 	}, [bridge]);
 
 	const managed = dialog?.kind === "manage" ? status.accounts.find((a) => a.id === dialog.accountId) ?? dialog.account : undefined;

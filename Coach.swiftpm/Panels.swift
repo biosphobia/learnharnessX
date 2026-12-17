@@ -57,7 +57,9 @@ struct History:View {
                         VStack(alignment:.leading,spacing:7) {
                             Text(e.androidKind.map { "Android · " + $0 } ?? (e.coach ? "Coach" : "You")).font(.caption.bold()).foregroundStyle(e.coach ? Color.mint : Color.secondary)
                             if let data = e.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }
-                            Text(e.text).textSelection(.enabled).lineSpacing(4)
+                            AttachedPhotos(e.photos)
+                            if e.coach { CoachText(e.text) }
+                            else { Text(e.text).textSelection(.enabled).lineSpacing(4) }
                             if e.coach { Button("Read aloud") { s.voice.speak(e.text,s.book.prefs) }.font(.caption) }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
@@ -89,6 +91,8 @@ struct PreferencesView:View {
                         Button("Disconnect",role:.destructive) { s.stop(); s.plugins.cancel(); s.plugins.notice = ""; account.logout() }
                     }
                     if !account.status.isEmpty { Text(account.status).font(.footnote) }
+                    Text("Adaptive reasoning · Medium for live feedback and hints, High for lessons and checks, Extra High for advanced problems and exams.").font(.footnote)
+                    if !account.lastEffort.isEmpty { Text("Last request · "+account.lastEffort).font(.footnote) }
                     Text("Uses your ChatGPT plan. Requests include this page, recent conversation, spoken context and learning records from your notebook.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Blackboard") {

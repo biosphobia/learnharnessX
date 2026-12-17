@@ -1,3 +1,8 @@
+import {pages as taggedPages} from "../core/android-study/photos.ts";
+import {timerSchema} from "../core/android-study/stopwatch.ts";
+import {units} from "../core/android-study/adaptive.ts";
+import {progress,upgradeUEC} from "../core/android-study/uec.ts";
+import { mergeTools, toolsFor } from "./study-tools.ts";
 // The wire format is an iPad Codable notebook. Keep opaque iPad fields, including
 // PencilKit blobs, so the phone can return them without interpreting them.
 import { createHash, randomUUID } from "node:crypto";
@@ -35,6 +40,7 @@ const item = z.looseObject({
 	score: index.optional(),
 	category: opt,
 	photo: opt,
+ photos:taggedPages.optional(),
 	preview: opt,
 });
 const exam = z
@@ -79,9 +85,9 @@ const lesson = z
 		assisted: flag.optional(),
 		page: index,
 		pages: z.array(sheet),
-		entries: z.array(z.looseObject({ id: uuid, text: str, coach: flag, photo: opt })),
+		entries: z.array(z.looseObject({ id: uuid, text: str, coach: flag, photo: opt, photos:taggedPages.optional() })),
 		course: z
-			.looseObject({ settings, sources: z.array(source), exams: z.array(exam), route: names, quiet: flag })
+			.looseObject({ uec:progress.optional(), timer:timerSchema.optional(), settings, sources: z.array(source), exams: z.array(exam), route: names, quiet: flag })
 			.optional(),
 		exercise: z.looseObject({ start: num, targets: names, review: flag, method: str }).optional(),
 	})
@@ -161,11 +167,23 @@ const strip = (s: string) => s.slice(6);
 const picture = (s: string) => "data:image/" + (s.startsWith("iVBOR") ? "png" : "jpeg") + ";base64," + s;
 const bytes = (s?: string) => s?.split(",")[1];
 type Book = z.infer<typeof notebook>;
-export function receive(current: Ledger, input: unknown) {
+export function receive(current: Ledger, input: unknown, includeTools = false) {
 	const { book: b, deadlines } = packet.parse(input);
 	const previous = current.transfer;
-	if (previous?.head === b.revision) return current;
-	if (current.revision > 0 && (!previous || !b.ancestors?.includes(previous.head)))
+	const plugins = includeTools ? z.object({ plugins: z.unknown().optional() }).parse(input).plugins : undefined;
+	const tools = plugins ? mergeTools(toolsFor(current), plugins) : current.tools;
+	if (previous?.head === b.revision)
+		return tools && tools.length > toolsFor(current).length ? { ...current, tools } : current;
+	if (
+		(previous ||
+			(current.revision > 0 &&
+				(current.courses.length > 1 ||
+					current.courses[0]?.goal ||
+					current.work.length ||
+					current.courses[0]?.timer?.runs.length ||
+                    current.courses[0]?.files.length))) &&
+		(!previous || !b.ancestors?.includes(previous.head))
+	)
 		throw Error(
 			"This copy is older or both devices changed. Nothing was replaced. Export this device before reconciling the copies.",
 		);
@@ -174,6 +192,7 @@ export function receive(current: Ledger, input: unknown) {
 	db.active = b.active;
 	db.tone = b.prefs.personality;
 	db.model = current.model;
+	db.tools = tools;
 	db.transfer = { head: b.revision, parents: b.ancestors ?? [], original: b };
 	db.courses = b.lessons.map((l) => {
 		const c = course(l.id, l.goal),
@@ -182,7 +201,8 @@ export function receive(current: Ledger, input: unknown) {
 		c.history = l.entries.map((m) => ({
 			text: m.text,
 			speaker: m.coach ? "Coach" : "You",
-			photo: m.photo ? picture(m.photo) : undefined,
+			photos:m.photos,
+     photo: m.photo ? picture(m.photo) : undefined,
 		}));
 		if (l.exercise)
 			c.exercise = {
@@ -200,6 +220,8 @@ export function receive(current: Ledger, input: unknown) {
 				share: s.reviewPercent,
 				deadline: deadlines[l.id] ?? "",
 				quiet: l.course.quiet,
+                uec:structuredClone(l.course.uec),
+                timer:structuredClone(l.course.timer),
 				route: l.course.route.map(prefix),
 			});
 			c.files = l.course.sources.map((f) => ({
@@ -219,7 +241,8 @@ export function receive(current: Ledger, input: unknown) {
 					feedback: q.feedback,
 					seconds: q.seconds,
 					category: q.category,
-					photo: q.photo ? picture(q.photo) : undefined,
+					photos:q.photos,
+     photo: q.photo ? picture(q.photo) : undefined,
 					preview: q.preview ? picture(q.preview) : undefined,
 				}));
 				const ex: Exam = {
@@ -240,6 +263,7 @@ export function receive(current: Ledger, input: unknown) {
 				return ex;
 			});
 		}
+  upgradeUEC(c);
 		return c;
 	});
 	db.work = b.learning.work.map((w) => ({ at: ms(w.day), seconds: w.seconds, review: w.review, subject: w.lesson }));
@@ -272,7 +296,7 @@ export function receive(current: Ledger, input: unknown) {
 		throw Error("Incomplete topic map. Keep the source copy.");
 	return db;
 }
-export function transfer(db: Ledger) {
+export function transfer(db: Ledger, includeTools = false) {
 	const old = db.transfer?.original as Book | undefined;
 	const head = db.transfer?.head ?? randomUUID().toUpperCase(),
 		deadlines: Record<string, string> = {};
@@ -280,6 +304,16 @@ export function transfer(db: Ledger) {
 		const lid = id(c.id),
 			l = old?.lessons.find((a) => a.id === lid),
 			o = l?.course;
+        // A phone-started round must never send the old iPad page to the examiner.
+        // Keep the previous pages and any unsent draft intact in separate sheets.
+        const round=c.uec?.oral;
+        const newRound=round && l && (!o?.uec?.oral || o.uec.oral.index!==round.index ||
+            o.uec.oral.step!==round.step || l.entries.length!==c.history.length);
+        const active=c.uec?.directive;
+        const changed=active && (!o?.uec?.directive || active.unit!==o.uec.directive.unit ||
+            active.task!==o.uec.directive.task);
+        const pages=l&&(newRound||changed)?[...l.pages,...(l.thoughts?[{id:id(head+lid+"draft"),ink:"",typed:l.thoughts}]:[]),
+            {id:id(head+lid+"board"),ink:"",typed:""}]:undefined;
 		if (c.deadline) deadlines[lid] = c.deadline;
 		const exams = c.exams.map((e, i) => {
 			const prior = o?.exams[i];
@@ -307,6 +341,7 @@ export function transfer(db: Ledger) {
 						category: q.category,
 						feedback: q.feedback,
 						photo: bytes(q.photo),
+     photos:q.photos,
 						preview: bytes(q.preview),
 						answer: { id: id(head + lid + "a" + i + "-" + j), ink: "", ...prev?.answer, typed: q.answer },
 					};
@@ -330,6 +365,8 @@ export function transfer(db: Ledger) {
 			thoughts: "",
 			confidence: "Unrated",
 			...l,
+            ...(pages?{page:pages.length-1,pages,thoughts:""}:{}),
+            ...(changed && !round ? {phase:"Learn",focus:units.get(active.unit)!.title,confidence:"Unrated"} : {}),
 			id: lid,
 			goal: c.goal,
 			entries: c.history.map((m, i) => ({
@@ -338,6 +375,7 @@ export function transfer(db: Ledger) {
 				text: m.text,
 				coach: m.speaker === "Coach",
 				photo: bytes(m.photo),
+     photos:m.photos,
 			})),
 			course: {
 				...o,
@@ -345,6 +383,8 @@ export function transfer(db: Ledger) {
 				exams,
 				route: c.route.map(strip),
 				quiet: c.quiet,
+ uec:c.uec,
+                timer:c.timer,
 				settings: {
 					...o?.settings,
 					weekday: c.weekday,
@@ -397,7 +437,7 @@ export function transfer(db: Ledger) {
 		seconds: w.seconds,
 		review: w.review,
 	}));
-	return packet.parse({
+	const result = packet.parse({
 		format: "Coach/1",
 		created: Date.now(),
 		deadlines,
@@ -411,4 +451,5 @@ export function transfer(db: Ledger) {
 			learning: { skills, work },
 		},
 	});
+	return includeTools ? { ...result, plugins: toolsFor(db) } : result;
 }

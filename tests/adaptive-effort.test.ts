@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {initial} from "../src/core/android-study/engine.ts";
+import {requestSchema,type RequestData} from "../src/core/android-study/coach.ts";
+import {effortFor} from "../src/core/android-study/effort.ts";
+import {clampThinkingLevel} from "@earendil-works/pi-ai";
+import {getBuiltinModels} from "@earendil-works/pi-ai/providers/all";
+test("route by task and current UEC difficulty without inheriting old subjects",()=>{
+ const c=initial().courses[0]!;
+ const run=(action:RequestData["action"],answer="")=>effortFor(c,requestSchema.parse({action,answer}));
+ assert.equal(run("Ask","What is a slope?"),"medium");
+ assert.equal(run("Ask","teach me from scratch"),"high");
+ assert.equal(run("Ask","この式を証明して"),"xhigh");
+ assert.equal(run("Check my work","3/4"),"high");
+ assert.equal(run("Check my work","derive angular momentum"),"xhigh");
+ assert.equal(run("Mock"),"xhigh");
+ assert.equal(run("Mark"),"xhigh");
+ c.uec={index:0,checked:[],seen:[]};
+ assert.equal(run("Check my work","?"),"high");
+ c.uec={index:65,checked:[0],seen:[]};
+ assert.equal(run("Check my work"),"xhigh");
+ assert.equal(run("Hint"),"medium");
+ const base=getBuiltinModels("openai").find(m=>m.id==="gpt-6.2-astra")!;
+ assert.equal(clampThinkingLevel({...base,thinkingLevelMap:{...base.thinkingLevelMap,xhigh:null,max:null}},"xhigh"),"high");
+ assert.equal(clampThinkingLevel({...base,reasoning:false,thinkingLevelMap:undefined},"high"),"off");
+});

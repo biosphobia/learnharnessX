@@ -50,6 +50,14 @@ import JavaScriptCore
         offer = nil
     }
     func resetDraft() { editing = nil; draft = ""; notice = "" }
+    func addTransferred(_ additions:[StudyPlugin]) throws {
+        guard readable,!building else { throw Failure("Plugin library is busy or unavailable.") }
+        let next = try PluginRules.merged(items,additions)
+        if next.count > items.count {
+            try disk.write(next)
+            items = next
+        }
+    }
     func delete(_ id:UUID) {
         guard readable, !building else { return }
         do {
@@ -115,7 +123,7 @@ import JavaScriptCore
                 req.httpMethod = "POST"
                 req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
                 req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-                req.httpBody = try JSONSerialization.data(withJSONObject:payload)
+                req.httpBody = try account.requestBody(payload,effort:.high)
                 req.timeoutInterval = 180
                 let (stream,response) = try await URLSession.shared.bytes(for:req)
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0

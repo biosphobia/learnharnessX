@@ -63,6 +63,23 @@ test("catalog intersects supported capabilities, without inventing model limits"
 	assert.deepEqual(chatGPTModels()[0]!.input, model.input);
 });
 
+test("Astra mobile effort reaches each outgoing Responses request", async () => {
+ const astra={...piModels().getModel("openai","gpt-6.2-astra")!,id:"gpt-6.3-astra"} as Model<"openai-responses">;
+ try {
+  offers=[{id:astra.id,name:"Astra"}];
+  await refreshChatGPTModels([astra]);
+  responseEvents=[complete()];
+  for(const thinkingLevel of ["medium","high","xhigh"] as const){
+   const engine=piEngineForSpec({provider:"chatgpt",id:astra.id,thinkingLevel},false);
+   const start=requests.length;
+   await engine.streamFn(engine.model,context()).result();
+   assert.equal(requests.length,start+1);
+   assert.equal(requests.at(-1)!.body.reasoning.effort,thinkingLevel);
+   assert.equal(requests.at(-1)!.body.model,astra.id);
+  }
+ } finally { offers=originalOffers;await refreshChatGPTModels([model]);requests=[]; }
+});
+
 test("alias resolves only OAuth; native Responses body is stateless/namespaced, image/history preserved and logical output retained", async () => {
 	requests = [];
 	const tool = { type: "function_call", id: "fc_scratch", call_id: "call_scratch", name: "scratch_tool", namespace: "learnharness", arguments: '{"value":"yes"}', status: "completed" };

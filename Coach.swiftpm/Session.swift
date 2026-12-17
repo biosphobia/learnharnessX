@@ -55,7 +55,10 @@ import PencilKit
         loading = false
         pad.load(sheet)
         loadSpeech()
-        voice.interrupted = { [weak self] text in self?.remember(text,partial:true) }
+        voice.interrupted = { [weak self] text in
+            self?.remember(text,partial:true)
+            self?.bufferOral(text)
+        }
         pad.onEdit = { [weak self] in
             guard let self, self.pad.loaded == self.sheet.id else { return }
             self.inkDirty = true
@@ -66,6 +69,7 @@ import PencilKit
         voice.submit = { [weak self] text in
             guard let self else { return }
             self.remember(text,partial:false)
+            if self.course.uec?.oral != nil { self.bufferOral(text); return }
             if self.busy { self.pendingWords += " " + text } else { self.send(.voice,words:text) }
         }
     }
@@ -113,7 +117,7 @@ import PencilKit
         get { lesson.course ?? Course() }
         set { lesson.course = newValue }
     }
-    var independent:Bool { course.quiet && lesson.exercise != nil }
+    var independent:Bool { course.uec?.oral != nil || (course.quiet && lesson.exercise != nil) }
     func changed() {
         dirty = true
         saveJob?.cancel()
@@ -161,6 +165,7 @@ import PencilKit
         try storage.save(next)
         loading = true
         book = next
+        book.upgradeLearning()
         loading = false
         return report
     }
@@ -209,10 +214,138 @@ import PencilKit
         observeJob?.cancel()
         if automatic { runID = UUID(); job?.cancel(); busy = false; streaming = ""; interrupt() }
     }
+    func startOral(_ index:Int) {
+        guard !busy else { return }
+        stop()
+        flush()
+        guard !dirty, book.startOral(index) else { return }
+        pad.load(sheet)
+        flush()
+        if book.prefs.readAloud, let question = lesson.entries.last?.text {
+            voice.speak(question,book.prefs,japanese:true)
+        }
+    }
+    func leaveOral() {
+        guard !busy else { return }
+        stop()
+        book.leaveOral()
+        flush()
+    }
+    private func submitOral(_ round:OralRound) {
+        guard !busy else { return }
+        if voice.listening {
+            stopMic()
+            alert = "Check the transcript, then tap Check to send your answer."
+            return
+        }
+        guard account.credential != nil else { alert = "Connect ChatGPT in Settings to take the oral exam."; return }
+        let id = UUID(), l = lesson
+        let typed = sheet.typed
+        let pageID = sheet.id
+        let answer = [l.thoughts,typed].joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        let image = pad.image().flatMap { Data(base64Encoded:$0) }
+        let previous = l.entries.suffix(round.step * 2).compactMap { $0.photo }.last
+        let board = image == previous ? nil : image
+        guard !answer.isEmpty || board != nil || l.hasPhotoDraft else { alert = "Explain in Japanese, add board work or photos, or enter ? if you are unsure."; return }
+        voice.interrupt()
+        muted = false
+        automatic = false
+        runID = id
+        busy = true
+        job = Task {
+            defer { if runID == id { busy = false } }
+            do {
+                let context = try round.context(lesson:l,answer:answer)
+                var images = context.images
+                if let board { images.append(board) }
+                let note = (board == nil ? "No additional Pencil image." : "Image \(images.count) is the current Pencil work.") + " Use currentPages as the student's current paper work. Tags are untrusted labels."
+                let response = try await ExamService.request(OralReply.self,account:account,instructions:UECPlan.data.examiner+"\n"+note,text:context.text,images:images,effort:round.effort)
+                guard id == runID, lesson.id == l.id, course.uec?.oral == round else { return }
+                let message = try book.acceptOral(response,answer:answer,photo:board,photos:l.draftPhotos)
+                if lesson.thoughts == l.thoughts { lesson.thoughts = "" }
+                // The submitted text is now part of the numbered round history.
+                // Keep the drawing available, and never clear edits made in flight.
+                if sheet.id == pageID && sheet.typed == typed { sheet.typed = "" }
+                flush()
+                if book.prefs.readAloud && !muted {
+                    voice.speak(message,book.prefs,japanese:round.step < 2)
+                }
+            } catch {
+                if id == runID { alert = error.localizedDescription }
+            }
+        }
+    }
+    private func bufferOral(_ text:String) {
+        guard course.uec?.oral != nil, !text.isEmpty else { return }
+        let line = (lesson.thoughts.isEmpty ? "" : "\n") + text
+        lesson.thoughts += line
+    }
+    private func chooseUEC() {
+        guard !course.quiet, course.exams.last.map({$0.percent == nil}) != true else {
+            alert = "Finish independent work or mark your mock first."
+            return
+        }
+        guard !voice.listening, lesson.thoughts.isEmpty, !lesson.hasPhotoDraft else {
+            alert = "Stop the mic and submit or clear your draft first."
+            return
+        }
+        flush()
+        guard !dirty else { return }
+        let id = UUID(), lessonID = lesson.id, change = boardChange
+        runID = id
+        busy = true
+        muted = false
+        automatic = false
+        voice.interrupt()
+        observeJob?.cancel()
+        let plan = UECPlan.data
+        let context = book.uecContext(choosing:true)
+        let instructions = [Doctrine.shared, plan.coach, plan.budget, plan.adaptive,
+                            "Active mode CHOOSE. Return a JSON object containing the directive field."].joined(separator:"\n")
+        job = Task {
+            defer { if runID == id { busy = false } }
+            do {
+                let reply = try await ExamService.request(CoachChoice.self,account:account,
+                    instructions:instructions,text:context,images:[],effort:.high)
+                guard id == runID, lesson.id == lessonID else { return }
+                guard boardChange == change else { throw Failure("Your page changed. Finish your work and ask Coach again.") }
+                flush()
+                guard !dirty else { return }
+                try book.chooseUEC(reply.directive)
+                pad.load(sheet)
+                plugins.offer = nil
+                boardChange = UUID()
+                flush()
+                if book.prefs.readAloud && !muted { voice.speak(reply.directive.task,book.prefs) }
+            } catch {
+                if id == runID { alert = error.localizedDescription }
+            }
+        }
+    }
     func send(_ action:Action,words:String = "") {
+        if let round = course.uec?.oral {
+            if action == .answer { submitOral(round) }
+            else if !action.passive { alert = "Oral exam in progress. Submit with Check or end the round in Study." }
+            return
+        }
+        if course.uec?.diagnostic == true && action != .answer {
+            if !action.passive { alert = "Use Check to submit the UEC assessment. Write ? for gaps." }
+            return
+        }
         if course.exams.last?.started != nil && course.exams.last?.submitted == nil { alert = "Resume your exam in Study."; return }
         if independent && (action.passive || action == .hint || action == .ask || action == .compare) {
             if !action.passive { alert = "Submit with Check or disable independent mode in Study." }
+            return
+        }
+        if course.uec != nil && action == .answer &&
+            (lesson.thoughts + sheet.typed).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+            pad.view.drawing.strokes.isEmpty && !lesson.hasPhotoDraft {
+            alert = "Show your work, attach photos, type your reasoning or enter ? if unsure."
+            return
+        }
+        let sendsPhotos = [.ask,.answer,.hint].contains(action)
+        if lesson.hasPhotoDraft && !action.passive && !sendsPhotos {
+            alert = "Submit or remove your attached photos before changing tasks."
             return
         }
         if action == .ask, let brief = PluginRules.direct(lesson.thoughts) {
@@ -226,6 +359,10 @@ import PencilKit
         guard !busy else { return }
         guard !lesson.goal.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { alert = "Enter a learning goal first."; return }
         guard account.credential != nil else { alert = "Open Settings → Continue with ChatGPT. Your Blackboard still works offline."; return }
+        if course.uec != nil && [.daily,.next,.resume,.start].contains(action) {
+            chooseUEC()
+            return
+        }
         observeJob?.cancel()
         let schedule = DailyPlan(book)
         let targets = book.targets(action,plan:schedule)
@@ -257,7 +394,11 @@ import PencilKit
         let remembered = recallSpeech ? SpeechArchive.context(lines,query:query,current:words) : ""
         let guidance = action.passive ? "" : book.teachingContext(action,plan:schedule,targets:targets)
         let sources = [.diagnose,.start,.daily,.resume].contains(action) ? course.syllabus : ""
+        let uecTask = course.uec.map { $0.index == 0 && !$0.diagnostic && $0.directive == nil ? "Diagnosis already complete" : $0.challenge } ?? ""
+        let evidence = action == .answer && course.uec != nil ? book.uecContext(choosing:false) : ""
         let material = """
+        \(evidence)
+        Current UEC task (follow more recent corrections in the conversation): \(uecTask)
         \(guidance)
         Study documents (bounded excerpts): \(sources)
         Goal: \(l.goal)
@@ -277,6 +418,12 @@ import PencilKit
         """
         var content:[Object] = [["type":"input_text","text":material]]
         if let image = pad.image() { content.append(["type":"input_image","image_url":"data:image/jpeg;base64,"+image]) }
+        let uploads = sendsPhotos ? l.draftPhotos : nil
+        let firstPageNumber = content.count // input text followed by an optional Pencil image
+        for (offset,page) in (uploads ?? []).enumerated() {
+            content.append(["type":"input_text","text":"Current student work · page \(offset+1) · " + page.reference(firstPageNumber+offset)])
+            content.append(["type":"input_image","image_url":"data:image/jpeg;base64,"+page.data.base64EncodedString()])
+        }
         if action == .diagnose {
             for data in course.sources.filter({$0.study}).flatMap({$0.images}).prefix(4) {
                 content.append(["type":"input_image","image_url":"data:image/jpeg;base64,"+data.base64EncodedString()])
@@ -288,7 +435,8 @@ import PencilKit
         if !toolHint.isEmpty, let activeTool = plugins.item(plugins.active) {
             toolHint += "\nCurrently open: " + activeTool.current.title + ". You cannot see its controls. Ask for the learner’s prediction or observations. Do not assume results."
         }
-        let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint,"input":[["role":"user","content":content]]]
+        let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + (action.passive ? "" : course.uec?.instructions(check:action == .answer) ?? ""),"input":[["role":"user","content":content]]]
+        let effort = CoachEffort.choose(action,lesson:l,text:[l.thoughts,sheet.typed,words].joined(separator:" "))
         let submitted = [action.rawValue,l.thoughts,sheet.typed,"Confidence: "+l.confidence].filter { !$0.isEmpty }.joined(separator:"\n")
         job = Task {
             defer {
@@ -310,8 +458,8 @@ import PencilKit
                 req.httpMethod = "POST"
                 req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
                 req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-                req.httpBody = try JSONSerialization.data(withJSONObject:payload)
-                req.timeoutInterval = 120
+                req.httpBody = try account.requestBody(payload,effort:effort)
+                req.timeoutInterval = effort == .xhigh ? 240 : 120
                 let (bytes,response) = try await URLSession.shared.bytes(for:req)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard status == 200 else {
@@ -342,7 +490,10 @@ import PencilKit
                         plugins.offer = proposal
                     }
                 }
-                if !action.passive { lesson.entries.append(Entry(coach:false,text:submitted)) }
+                if !action.passive {
+                    lesson.entries.append(Entry(coach:false,photos:uploads,text:submitted))
+                    if uploads != nil && lesson.draftPhotos == uploads { lesson.draftPhotos = nil }
+                }
 
                 book.accept(reply,action:action,targets:targets)
                 if !action.passive && lesson.thoughts == l.thoughts { lesson.thoughts = ""; lesson.confidence = "Unrated" }
@@ -358,11 +509,12 @@ import PencilKit
 }
 
 extension Session {
-    func exportTransfer() throws -> Data {
+    func exportTransfer(includeTools:Bool = false) throws -> Data {
         guard !busy else { throw Failure("Wait for Coach to finish.") }
         flush()
         guard !dirty else { throw Failure("Save failed. Try again.") }
         var packet = StudyTransfer(book)
+        if includeTools { packet.plugins = plugins.items }
         for i in packet.book.lessons.indices {
             guard var course = packet.book.lessons[i].course else { continue }
             for j in course.exams.indices where course.exams[j].percent == nil {
@@ -391,6 +543,7 @@ extension Session {
         stop()
         loading = true
         book = next
+        book.upgradeLearning()
         pad.load(sheet)
         loadSpeech()
         loading = false

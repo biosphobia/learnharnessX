@@ -81,6 +81,15 @@ func validateID(_ jwt:String, client:String, nonce:String) async throws -> Strin
 @MainActor final class Account: ObservableObject {
     @Published var page: LoginPage?
     @Published var models = [String]()
+    @Published var lastEffort = ""
+    private var efforts:[String:[String]] = [:]
+    func requestBody(_ payload:Object, effort:CoachEffort) throws -> Data {
+        let id = payload["model"] as? String ?? ""
+        let supported = efforts[id]
+        let data = try JSONSerialization.data(withJSONObject:effort.payload(payload,supported:supported))
+        lastEffort = effort.resolved(model:id,supported:supported)?.label ?? "Model default"
+        return data
+    }
     @Published var model = UserDefaults.standard.string(forKey:"model") ?? "gpt-6.3-astra"
     @Published var status = ""
     @Published var credential = Vault.read()
@@ -98,6 +107,8 @@ func validateID(_ jwt:String, client:String, nonce:String) async throws -> Strin
         SecItemDelete(Vault.query as CFDictionary)
         credential = nil
         models = []
+        efforts = [:]
+        lastEffort = ""
         status = "Disconnected on this device."
     }
     func login() {
@@ -189,6 +200,15 @@ func validateID(_ jwt:String, client:String, nonce:String) async throws -> Strin
             req.setValue("Bearer " + (try await token()),forHTTPHeaderField:"Authorization")
             let (d,_) = try await URLSession.shared.data(for:req)
             guard let list = try object(d)["models"] as? [Object] else { throw Failure("Model list unavailable. Reconnect or retry.") }
+            efforts = [:]
+            for item in list {
+                guard let id = item["slug"] as? String,
+                      let options = item["supported_reasoning_levels"] as? [Any] else { continue }
+                efforts[id] = options.compactMap { option in
+                    if let name = option as? String { return name }
+                    return (option as? Object)?["effort"] as? String
+                }
+            }
             models = list.filter { $0["visibility"] as? String == "list" }.compactMap { $0["slug"] as? String }
             status = models.contains(model) ? "Connected" : "Choose a model available on your plan."
         } catch { status = error.localizedDescription }

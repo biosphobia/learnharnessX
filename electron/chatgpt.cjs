@@ -30,7 +30,16 @@ const publicError = (err) => ({
 	background: "ChatGPT background use is off in this app. Enable Allow background use for all ChatGPT accounts in Providers, or explicitly select an API-key model for that workload.",
 	catalog: "The ChatGPT account model catalog is unavailable. Retry the connection; no API-key fallback was used.",
 	expired: "The ChatGPT session expired. Reconnect in Providers.",
-	network: "ChatGPT could not be reached. Check your connection and try again.",
+	redirect: "ChatGPT sign-in returned an unexpected redirect. Check for a network login page.",
+    invalidResponse: "The sign-in server returned an unreadable response. Try a different connection.",
+    exchange: "The browser returned, but the phone could not finish the ChatGPT exchange. Retry sign-in.",
+    rateLimited: "ChatGPT is limiting sign-in attempts. Please wait before retrying.",
+    launch: "Could not start local ChatGPT sign-in. Reopen Coach and retry.",
+    dns: "Cannot resolve the ChatGPT server. Try another connection.",
+    certificate: "Cannot verify the ChatGPT certificate. Check automatic date and time, then retry.",
+    transport: "ChatGPT connection interrupted. Try another network.",
+    provider: "ChatGPT rejected the sign-in exchange. Retry sign-in later.",
+    network: "ChatGPT could not be reached. Check your connection and try again.",
 	pending: "A ChatGPT sign-in is already pending.",
 	unavailable: "ChatGPT sign-in is unavailable in browser-only mode.",
 }[err?.code] || "ChatGPT sign-in failed. Try again; no API-key fallback was used.");
@@ -99,7 +108,7 @@ function allowedAuthEndpoint(value) {
 	} catch { return false; }
 }
 
-function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch, onChange = () => {}, timeoutMs = 180000 }) {
+function createChatGPT({ store, openExternal, fetch: request = process.env.LH_ANDROID_HOST === "1" ? require("./android-auth.cjs").androidAuth : globalThis.fetch, onChange = () => {}, timeoutMs = 180000 }) {
 	let state;
 	let init;
 	let queue = Promise.resolve();
@@ -218,18 +227,29 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 		try {
 			const response = await request(url, { ...options, redirect: "error", signal: options.signal ?? AbortSignal.timeout(15000) });
 			if (!response.ok) {
+				if(process.env.LH_ANDROID_HOST === "1" && response.status === 429) throw fail("rateLimited");
 				const body = await response.json().catch(() => ({}));
 				const oauthCode = typeof body.error === "string" ? body.error : body.error?.code;
 				throw Object.assign(fail(oauthCode === "invalid_grant" || response.status === 401 || response.status === 403 ? "expired" : "network"), { oauthCode, retryable: response.status >= 500 });
 			}
 			return await response.json();
 		} catch (err) {
-			if (err?.code) {
-				if (!options.signal?.aborted && TRANSIENT_TRANSPORT_CODES.has(err.code)) err.retryable = true;
+			if (process.env.LH_ANDROID_HOST === "1") {
+                const code = err?.cause?.code ?? err?.code;
+                if (code === "network") err.code = "provider";
+                if (err instanceof SyntaxError) throw fail("invalidResponse");
+                if (err?.name === "AbortError" && options.signal?.reason?.name === "TimeoutError") throw fail("timeout");
+                if (["ENOTFOUND", "EAI_AGAIN"].includes(code)) throw Object.assign(fail("dns"), {retryable:true});
+                if (/CERT|ISSUER|SELF_SIGNED/.test(String(code))) throw fail("certificate");
+                if (TRANSIENT_TRANSPORT_CODES.has(code)) throw Object.assign(fail("transport"), {retryable:true});
+                if (err?.name === "TimeoutError") throw fail("timeout");
+            }
+            if (err?.code) {
+                if (!options.signal?.aborted && TRANSIENT_TRANSPORT_CODES.has(err.code)) err.retryable = true;
 				throw err;
 			}
 			const transportFailure = err instanceof TypeError && (!err.cause?.code || TRANSIENT_TRANSPORT_CODES.has(err.cause.code));
-			throw Object.assign(fail("network"), { retryable: !options.signal?.aborted && transportFailure });
+			throw Object.assign(fail(process.env.LH_ANDROID_HOST==="1" ? "exchange" : "network"), { retryable: !options.signal?.aborted && transportFailure });
 		}
 	}
 	async function identity(idToken, clientId, nonce, expectedSubject) {
@@ -244,7 +264,10 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 			if (typeof payload.sub !== "string" || !payload.sub || (nonce !== undefined && payload.nonce !== nonce) || (expectedSubject && payload.sub !== expectedSubject)) throw fail("identity");
 			if ((payload.azp !== undefined && payload.azp !== clientId) || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) throw fail("identity");
 			return { subject: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined };
-		} catch { throw fail("identity"); }
+		} catch (err) {
+			if (process.env.LH_ANDROID_HOST==="1" && ["dns","certificate","transport","timeout","invalidResponse","redirect","rateLimited"].includes(err?.code)) throw err;
+			throw fail("identity");
+		}
 	}
 	function tokenSet(body, previous) {
 		const scopes = typeof body.scope === "string" ? body.scope.split(/\s+/) : previous?.scopes;
@@ -308,7 +331,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 				// Reject duplicate parameters and unsolicited callbacks without consuming a valid pending attempt.
 				if (["state", "code", "client_id", "error"].some((key) => params.getAll(key).length > 1) || params.get("state") !== expectedState) { res.writeHead(400).end("Sign-in could not be verified."); return; }
 				consumed = true;
-				res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("Return to LearnHarness to view the sign-in result. You may close this tab.");
+				res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("Return to the app to view the sign-in result. You may close this tab.");
 				cleanup();
 				try {
 					if (params.has("error")) throw fail(params.get("error") === "access_denied" ? "cancelled" : "identity");
@@ -359,7 +382,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 				code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"),
 			}).toString();
 			await openExternal(url.toString()); // Trusted main only. Never return this URL to the renderer.
-		} catch (err) { cancel(err.code || "network"); }
+		} catch (err) { cancel(process.env.LH_ANDROID_HOST === "1" ? "launch" : err.code || "network"); }
 		void completion;
 		return snapshot();
 	}

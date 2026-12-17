@@ -3,6 +3,84 @@ let folder = URL(fileURLWithPath:CommandLine.arguments[1])
 let original = folder.appendingPathComponent("out.json")
 let returned = folder.appendingPathComponent("back.json")
 if CommandLine.arguments[2] == "send" {
+    let sample = Lesson()
+    precondition(CoachEffort.choose(.observe,lesson:sample,text:"proof") == .medium)
+    precondition(CoachEffort.choose(.voice,lesson:sample,text:"") == .medium)
+    precondition(CoachEffort.choose(.ask,lesson:sample,text:"証明して") == .xhigh)
+    precondition(CoachEffort.choose(.answer,lesson:sample,text:"3/4") == .high)
+    for e in [CoachEffort.medium,.high,.xhigh] {
+        let body = e.payload(["model":"gpt-6.3-astra"],supported:nil)
+        precondition((body["reasoning"] as? [String:String])?["effort"] == e.rawValue)
+    }
+    precondition(CoachEffort.xhigh.resolved(model:"astra",supported:["medium","high"]) == .high)
+    precondition(CoachEffort.high.payload(["model":"other"],supported:nil)["reasoning"] == nil)
+    var placement = Lesson()
+    placement.loadUEC(0)
+    precondition(placement.course!.settings.target == 78 && placement.course!.quiet && UECPlan.data.rows.count == 71)
+    var old = placement
+    old.goal = "UEC 前期 · 380+/500 · Math, Physics, Informatics, English"
+    old.course?.settings.target = 76
+    old.course?.uec?.checked = [0,14,59]
+    old.course?.uec?.index = 59
+    old.upgradeUEC()
+    old.upgradeUEC()
+    precondition(old.course?.settings.target == 78 && old.goal.contains("Japanese 80"))
+    precondition(old.course?.uec?.checked == [0,14] && old.entries.last!.text.contains("小論文"))
+    placement.loadUEC(14)
+    precondition(placement.course!.uec!.index == 0)
+    placement.course!.uec!.checked = [0]
+    placement.loadUEC(14)
+    precondition(placement.course!.uec!.row.date == "2026-12-30")
+    var oral = Notebook()
+    oral.lessons = [placement]
+    oral.upgradeLearning()
+    let zero = Date(timeIntervalSince1970:1_797_285_000)
+    oral.lessons[0].course?.quiet = true
+    precondition(!oral.startOral(0))
+    oral.lessons[0].course?.quiet = false
+    oral.lessons[0].thoughts = "Draft"
+    precondition(!oral.startOral(0))
+    oral.lessons[0].thoughts = ""
+    precondition(oral.startOral(0,now:zero))
+    let first = OralRound(index:0)
+    oral.lessons[0].loadUEC(1)
+    precondition(oral.lessons[0].course?.uec?.index == 14)
+    precondition(oral.lessons[0].course?.uec?.oral == first)
+    precondition(oral.lessons[0].pages.count == 2 && oral.lessons[0].course!.quiet)
+    let firstFollowUp = try oral.acceptOral(OralReply(message:""),answer:"図を描きました",photo:Data([3]))
+    precondition(firstFollowUp == first.task.why)
+    let r = oral.lessons[0].course!.uec!.oral!
+    let context = try r.context(lesson:oral.lessons[0],answer:"説明")
+    precondition(r.step == 1 && context.images == [Data([3])] && context.text.contains(first.task.why))
+    precondition(oral.learning!.work.isEmpty)
+    let oralLesson = oral.lessons[0]
+    let secondFollowUp = try oral.acceptOral(OralReply(message:"変更した条件"),answer:"根拠",photo:nil)
+    precondition(secondFollowUp == "変更した条件" && oral.learning!.work.isEmpty)
+    let incomplete = OralReply(message:"Need more evidence",scores:[1,0,3,1,1])
+    precondition((try? oral.acceptOral(incomplete,answer:"結論",photo:nil)) == nil)
+    precondition(oral.lessons[0].course?.uec?.oral?.step == 2)
+    try oral.acceptOral(OralReply(message:"Sound",scores:[2,2,2,2,0]),answer:"結論",photo:nil,now:zero.addingTimeInterval(480))
+    precondition(oral.learning!.work.count == 1 && oral.learning!.work.first!.seconds == 480)
+    precondition(oral.learning!.skills[first.key]?.history.last?.result == "independent")
+    precondition(oral.lessons[0].course?.uec?.checked == [0] && oral.lessons[0].course?.uec?.oral == nil)
+    precondition(oral.lessons[0].exercise == nil && !oral.lessons[0].course!.quiet)
+    let later = zero.addingTimeInterval(2*86400)
+    precondition(oral.dueOral(now:later).first == first && DailyPlan(oral,now:later).due.isEmpty)
+    precondition(oral.startOral(0,now:later))
+    precondition(oral.lessons[0].entries.last!.text.contains(first.task.retry))
+    oral.leaveOral()
+    precondition(oral.learning!.work.count == 1 && oral.lessons[0].course!.uec!.oral == nil)
+    for scores in [[2,1,2,2,2],[0,2,2,2,2]] {
+        precondition(oral.startOral(0,now:later))
+        try oral.acceptOral(OralReply(message:"なぜですか"),answer:"理由",photo:nil)
+        try oral.acceptOral(OralReply(message:"別の場合は"),answer:"説明",photo:nil)
+        try oral.acceptOral(OralReply(message:"Review",scores:scores),answer:"答え",photo:nil,now:later)
+        precondition(oral.learning?.skills[first.key]?.history.last?.result == (scores.first == 0 ? "miss":"assisted"))
+    }
+    for malformed in ["{\"index\":0,\"step\":3}","{\"index\":71,\"step\":0}"] {
+        let json = "{\"index\":0,\"checked\":[0],\"seen\":[],\"oral\":" + malformed + "}"
+        precondition((try? JSONDecoder().decode(UECProgress.self,from:Data(json.utf8))) == nil)
+    }
     var b = Notebook()
     var l = Lesson()
     l.goal = "Momentum"
@@ -14,6 +92,14 @@ if CommandLine.arguments[2] == "send" {
     l.exercise = Exercise(targets:["impulse"],start:Date(timeIntervalSince1970:1797285000),review:true,method:"transfer")
     l.assisted = true
     b.lessons.append(l)
+    b.lessons.append(oralLesson)
+    var adaptive = placement
+    adaptive.id = UUID()
+    adaptive.pages = [SheetData(ink:Data([0,9,3]))]
+    adaptive.thoughts = "unsent algebra"
+    adaptive.course!.uec!.directive = CoachDirective(unit:"M3",reason:"Test the domain",minutes:9,task:"どの値を除外しますか。")
+    adaptive.course!.uec!.coverage["M3"] = UnitRecord(result:"independent",at:1797285123250,passes:1,evidence:"Stated the restriction")
+    b.lessons.append(adaptive)
     b.active = 1
     b.upgradeLearning()
     let start = Date(timeIntervalSince1970:1797285123.25)
@@ -25,22 +111,51 @@ if CommandLine.arguments[2] == "send" {
     exam.questions[0].preview = "AQID"
     exam.questions[1].answer.typed = "partial"
     b.lessons[1].course?.exams = [exam]
+    b.lessons[1].course?.uec = placement.course!.uec
     b.lessons[1].course?.settings.date = StudyTransfer.calendarDate.date(from:"2027-02-14")
     b.lessons[1].course?.sources = [Resource(name:"Exam",kind:.reserved,text:"secret",images:[Data([2]),Data([3])])]
     b.learning?.work = [StudyBlock(day:start,seconds:421,review:true,lesson:l.id)]
-    try JSONEncoder().encode(StudyTransfer(b)).write(to:original)
+    var timer=StudyTimer()
+    timer.update(.start,at:start)
+    timer.update(.mark("Q1 · 力"),at:start.addingTimeInterval(15))
+    b.lessons[1].course?.timer=timer
+    b.lessons[1].entries[0].photos=[TaggedPhoto(tag:"Q1",data:Data([255,216,255]))]
+    b.lessons[1].course?.exams[0].questions[0].photos=[TaggedPhoto(tag:"Q1 diagram",data:Data([255,216,254]))]
+    var outgoing = StudyTransfer(b)
+    var custom = Starter.vector
+    custom.id = UUID()
+    custom.current.code = "root.textContent = 'Force'"
+    outgoing.plugins = [Starter.vector,custom]
+    try JSONEncoder().encode(outgoing).write(to:original)
 } else {
     let before = try JSONDecoder().decode(StudyTransfer.self,from:Data(contentsOf:original)).book
     let packet = try JSONDecoder().decode(StudyTransfer.self,from:Data(contentsOf:returned))
+    let merged = try PluginRules.merged([Starter.vector],packet.plugins ?? [])
+    precondition(merged.count == 2 && merged.last!.current.code.contains("Force"))
     let b = try packet.checked(against:before)
+    precondition(b.lessons[2].course?.uec?.oral == OralRound(index:0,step:1))
+    precondition(b.lessons[2].entries.suffix(2).first?.photo == Data([3]))
+    precondition(b.lessons[2].exercise?.method == "Oral 1")
+    let adaptive = b.lessons[3]
+    precondition(adaptive.phase == .teach)
+    precondition(adaptive.course!.uec!.directive?.unit == "P2")
+    precondition(adaptive.course!.uec!.coverage["M3"]?.passes == 2)
+    precondition(adaptive.course!.uec!.coverage["M3"]?.at == 1797371523250)
+    precondition(adaptive.pages[0].ink == Data([0,9,3]) && adaptive.pages[1].typed == "unsent algebra")
+    precondition(adaptive.page == 2 && adaptive.pages[2].typed.isEmpty && adaptive.thoughts.isEmpty)
     let l = b.lessons[b.active]
     let c = l.course!
+    precondition(c.uec?.checked == [0,14] && c.uec?.index == 14)
     precondition(l.id == before.lessons[1].id && l.pages[0].ink == Data([0,1,255]))
     precondition(l.phase == .practice && l.exercise!.review && l.assisted == true)
     precondition(l.ideas.first?.claim == "Impulse" && c.sources.first?.images.count == 2)
     precondition(StudyTransfer.calendarDate.string(from:c.settings.date!) == "2027-02-14")
     precondition(b.learning!.work.first!.seconds == 421 && b.learning!.work.last!.seconds == 92)
     precondition(abs(b.learning!.skills["impulse"]!.due!.timeIntervalSince(before.learning!.skills["impulse"]!.due!)) < 0.00001)
+    precondition(c.timer?.active?.marks.count==2 && c.timer?.active?.elapsed==55000)
+    precondition(c.timer?.active?.marks.last?.label=="Q2 · proof")
+    precondition(l.entries[0].photos?.first?.tag=="Q1")
+    precondition(c.exams[0].questions[1].photos?.last?.tag=="Q2 only")
     let e = c.exams[0]
     precondition(e.questions[0].seconds == 45 && e.questions[0].answer.ink == Data([42]))
     precondition(e.questions[1].answer.typed == "done" && e.questions[1].photo == Data([1,2,3]))
@@ -50,6 +165,9 @@ if CommandLine.arguments[2] == "send" {
     branch.advanceRevision()
     precondition((try? packet.checked(against:branch)) == nil)
     var revised = b
+    let resumed=Date(timeIntervalSince1970:1797285253.25)
+    revised.lessons[1].course?.timer?.update(.resume,at:resumed)
+    revised.lessons[1].course?.timer?.update(.finish,at:resumed.addingTimeInterval(5))
     revised.advanceRevision()
     try JSONEncoder().encode(StudyTransfer(revised)).write(to:folder.appendingPathComponent("again.json"))
     print("Swift returned work, deadline, ink, timer and ancestry verified")

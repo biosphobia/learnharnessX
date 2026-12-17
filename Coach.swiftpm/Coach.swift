@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
             .preferredColorScheme(.dark).tint(.mint) }
     }
 }
-enum Panel:String,Identifiable { case settings, notebooks, history, typing, lab, plugins, study, math; var id:String { rawValue } }
+enum Panel:String,Identifiable { case handoff, settings, notebooks, history, reader, typing, lab, plugins, study, math; var id:String { rawValue } }
 let slate = Color(red:0.055,green:0.10,blue:0.12)
 struct Desk:View {
     @ObservedObject var s:Session
@@ -27,6 +27,9 @@ struct Desk:View {
     var body:some View {
         VStack(spacing:0) {
             if !focus { header; Divider() }
+            if s.course.timer?.active != nil {
+                TimerStrip(s:s).id(s.lesson.id).padding(.horizontal,14).padding(.vertical,4)
+            }
             ZStack {
                 Paper(style:s.book.prefs.paper)
                 Blackboard(pad:pad,pencilOnly:s.book.prefs.pencilOnly)
@@ -42,7 +45,7 @@ struct Desk:View {
                     tools
                 }.padding(12)
             }.clipped().overlay(alignment:.topTrailing) {
-                if let item = hub.item(hub.active), !focus {
+                if let item = hub.item(hub.active), !focus, s.course.uec?.oral == nil {
                     GeometryReader { proxy in
                         ToolPane(hub:hub,item:item,expanded:$expanded) {
                             hub.resetDraft()
@@ -60,9 +63,11 @@ struct Desk:View {
         .background(slate)
         .sheet(item:$panel) { item in
             switch item {
+            case .handoff: NavigationStack { HandoffView(s:s) }
             case .settings: PreferencesView(s:s,account:account,voice:voice)
             case .notebooks: Lessons(s:s)
             case .history: History(s:s)
+            case .reader: CoachReader(s:s)
             case .typing: TypePad(s:s)
             case .lab: RampLab(s:s)
             case .plugins: PluginLibrary(s:s,hub:hub)
@@ -97,13 +102,17 @@ struct Desk:View {
             if s.lesson.entries.isEmpty {
                 Button("Begin") { begin() }.buttonStyle(.borderedProminent).disabled(s.busy)
             }
-            if s.lesson.isFromAndroid && s.lesson.entries.last?.androidKind != nil {
+            if s.course.uec == nil && s.lesson.isFromAndroid && s.lesson.entries.last?.androidKind != nil {
                 Button("Continue") { if account.credential == nil { panel = .settings } else { s.send(.resume) } }.buttonStyle(.borderedProminent).disabled(s.busy)
             }
-            Toggle(isOn:$s.book.prefs.live) { Label("Live",systemImage:"waveform.path.ecg") }.toggleStyle(.button)
+            if s.course.uec?.oral == nil {
+                Toggle(isOn:$s.book.prefs.live) { Label("Live",systemImage:"waveform.path.ecg") }.toggleStyle(.button)
+            }
             Button { s.book.prefs.readAloud.toggle(); if !s.book.prefs.readAloud { s.interrupt() } } label:{
                 Image(systemName:s.book.prefs.readAloud ? "speaker.wave.2.fill" : "speaker.slash").frame(width:36,height:44)
             }.accessibilityLabel("Read aloud")
+            StudyTimerButton(s:s)
+            Button { panel = .handoff } label:{ Image(systemName:"arrow.left.arrow.right").frame(width:36,height:44) }.accessibilityLabel("Sync")
             Button { panel = .settings } label:{ Image(systemName:"gearshape").frame(width:36,height:44) }.accessibilityLabel("Settings")
         }.padding(.horizontal,16).padding(.vertical,8).background(.black.opacity(0.18))
     }
@@ -118,13 +127,22 @@ struct Desk:View {
             if !voice.transcript.isEmpty { Text(voice.transcript).italic().lineLimit(3) }
             HStack {
                 Image(systemName:"sparkle").foregroundStyle(.mint)
-                Text("Coach").font(.headline)
+                if let r = s.course.uec?.oral {
+                    Text("口頭試問 · \(r.stage) \(r.step+1)/3").font(.headline)
+                } else { Text("Coach").font(.headline) }
                 if s.busy { ProgressView().controlSize(.small); Button("Stop") { s.stop() } }
                 if voice.speaking { Button("Interrupt") { s.interrupt() } }
                 Spacer()
-                Button { panel = .plugins } label:{ Image(systemName:"puzzlepiece.extension").frame(width:36,height:36) }.accessibilityLabel("Plugins")
+                if s.course.uec?.oral == nil {
+                    Button { panel = .plugins } label:{ Image(systemName:"puzzlepiece.extension").frame(width:36,height:36) }.accessibilityLabel("Plugins")
+                }
                 Button("Study") { panel = .study }
                 Button("History") { panel = .history }
+                if s.lesson.entries.contains(where:{$0.coach}) || !s.streaming.isEmpty {
+                    Button { editing = false; panel = .reader } label:{
+                        Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:38,height:38)
+                    }.accessibilityLabel("Read full Coach message")
+                }
                 Button { collapsed.toggle() } label:{ Image(systemName:collapsed ? "chevron.up" : "chevron.down").frame(width:38,height:30) }
             }
             if hub.building {
@@ -145,9 +163,25 @@ struct Desk:View {
                 Button { panel = .plugins } label: { Text(hub.notice).lineLimit(2).foregroundStyle(.orange) }
             }
             if !collapsed {
-                let last = s.lesson.entries.last(where:{$0.coach})?.text
-                Text(s.streaming.isEmpty ? (last ?? "Set a goal above. Sketch freely, then tap Check when you want feedback.") : s.streaming)
-                    .lineLimit(5).lineSpacing(3).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                if let r = s.course.uec?.oral {
+                    Text(r.step == 0 && s.lesson.exercise?.review == true ? "Answer the new 再挑戦 prompt in Japanese. Open History for the full text." : "Speak in Japanese. Stop the mic and review your words before Check.").font(.caption)
+                }
+                let last = s.lesson.entries.last(where:{$0.coach})
+                if s.streaming.isEmpty {
+                    CoachExcerpt(value:last?.text ?? "Set a goal above. Sketch freely, then tap Check when you want feedback.",
+                                 diagnostic:s.course.uec?.diagnostic == true) {
+                        editing = false
+                        panel = .reader
+                    }.id(last?.id)
+                } else {
+                    ScrollView {
+                        CoachText(s.streaming)
+                    }.defaultScrollAnchor(.bottom).frame(maxHeight:142)
+                }
+                if let u = s.course.uec, !u.diagnostic, u.oral == nil, !s.independent {
+                    Button("Coach, choose next") { editing = false; s.send(.daily) }
+                        .disabled(s.busy)
+                }
             }
         }.padding(.horizontal,16).padding(.vertical,10).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:18))
         .overlay(RoundedRectangle(cornerRadius:18).stroke(.mint.opacity(0.15)))
@@ -182,27 +216,32 @@ struct Desk:View {
         }.frame(maxWidth:740).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
     }
     var footer:some View {
-        HStack(spacing:10) {
+        let oral = s.course.uec?.oral != nil
+        return HStack(spacing:10) {
             Button {
-                if voice.listening { s.stopMic() } else { Task { await voice.enable() } }
+                if voice.listening { s.stopMic() } else { Task { await voice.enable(japanese:oral) } }
             } label:{ Image(systemName:voice.listening ? "mic.fill" : "mic.slash").frame(width:42,height:44).foregroundStyle(voice.listening ? .orange : .mint) }
             .accessibilityLabel(voice.listening ? "Stop listening" : "Think aloud")
-            TextField("Your reasoning or a question…",text:$s.lesson.thoughts,axis:.vertical)
+            .disabled((oral || s.course.uec != nil) && s.busy)
+            PhotoButton(photos:$s.lesson.draftPhotos).id(s.lesson.id).disabled(s.busy)
+            TextField(oral ? "日本語で説明してください…" : "Your reasoning or a question…",text:$s.lesson.thoughts,axis:.vertical)
                 .focused($editing).lineLimit(1...3).textFieldStyle(.roundedBorder)
-            Menu {
-                Picker("Confidence",selection:$s.lesson.confidence) {
-                    ForEach(["Unrated","Guessing","Unsure","Confident"],id:\.self) { Text($0) }
-                }
-                Button("Ask a side question") { s.send(.ask) }
-                Button("Small hint") { s.send(.hint) }
-                Button("Plugins") { panel = .plugins }
-                Button("Study plan") { panel = .study }
-                Button("Math check") { panel = .math }
-                Button("Offline motion lab") { panel = .lab }
-                Button("Next practice problem") { s.send(.next) }
-            } label:{ Image(systemName:"ellipsis.circle").frame(width:36,height:44) }
-            Button("Ask") { editing = false; s.send(.ask) }.buttonStyle(.bordered)
-            Button("Check") { editing = false; s.send(.answer) }.buttonStyle(.borderedProminent)
+            if !oral {
+                Menu {
+                    Picker("Confidence",selection:$s.lesson.confidence) {
+                        ForEach(["Unrated","Guessing","Unsure","Confident"],id:\.self) { Text($0) }
+                    }
+                    Button("Ask a side question") { s.send(.ask) }
+                    Button("Small hint") { s.send(.hint) }
+                    Button("Plugins") { panel = .plugins }
+                    Button("Study plan") { panel = .study }
+                    Button("Math check") { panel = .math }
+                    Button("Offline motion lab") { panel = .lab }
+                    Button(s.course.uec == nil ? "Next practice problem" : "Coach, choose next") { s.send(.next) }
+                } label:{ Image(systemName:"ellipsis.circle").frame(width:36,height:44) }
+                Button("Ask") { editing = false; s.send(.ask) }.buttonStyle(.bordered)
+            }
+            Button("Check") { editing = false; s.send(.answer) }.buttonStyle(.borderedProminent).disabled(oral && s.busy)
         }.padding(.horizontal,14).padding(.vertical,9).background(.black.opacity(0.22))
     }
 }
@@ -220,7 +259,9 @@ struct TypePad:View {
                 TextEditor(text:$s.sheet.typed).font(.system(.title3,design:.monospaced))
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .onChange(of:s.sheet.typed) { _,_ in s.boardEdited() }
-                Text(s.streaming.isEmpty ? (s.lesson.entries.last?.text ?? "") : s.streaming).lineLimit(4)
+                ScrollView {
+                    CoachText(s.streaming.isEmpty ? (s.lesson.entries.last(where:{$0.coach})?.text ?? "") : s.streaming)
+                }.frame(maxHeight:154)
             }.padding().navigationTitle("Typed work").toolbar { Button("Done") { dismiss() } }
         }
     }

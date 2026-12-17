@@ -8,7 +8,7 @@ let package = Package(
     products: [
         .iOSApplication(
             name: "Coach", targets: ["AppModule"],
-            bundleIdentifier: "org.learnharnessx.coachpad", displayVersion: "0.6", bundleVersion: "6",
+            bundleIdentifier: "org.learnharnessx.coachpad", displayVersion: "0.13", bundleVersion: "13",
             appIcon: .placeholder(icon: .calculator), accentColor: .presetColor(.teal),
             supportedDeviceFamilies: [.pad],
             supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown],

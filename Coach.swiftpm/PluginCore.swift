@@ -40,6 +40,25 @@ struct PluginCatalog {
     }
 }
 enum PluginRules {
+    static func merged(_ saved:[StudyPlugin],_ additions:[StudyPlugin]) throws -> [StudyPlugin] {
+        guard additions.count <= 200 else { throw Failure("Transfer up to 200 plugins at once.") }
+        var all = saved
+        var codes = Set(saved.map { $0.current.code.trimmingCharacters(in:.whitespacesAndNewlines) })
+        var ids = Set(saved.map { $0.id })
+        for var item in additions {
+            guard item.version > 0 && item.version <= 1_000_000 else { throw Failure("Invalid plugin version.") }
+            for v in [item.current,item.previous].compactMap({$0}) {
+                guard (1...80).contains(v.title.count), (1...300).contains(v.summary.count),
+                      v.prompt.count <= 4000, v.code.utf8.count <= 96000, v.code.contains("root"),
+                      !v.code.lowercased().contains("</script"), !v.code.contains("```") else { throw Failure("Unsupported plugin. Import the notebook without plugins.") }
+            }
+            guard codes.insert(item.current.code.trimmingCharacters(in:.whitespacesAndNewlines)).inserted else { continue }
+            if ids.contains(item.id) { item.id = UUID() }
+            ids.insert(item.id)
+            all.append(item)
+        }
+        return all
+    }
     static func normalized(_ text:String) -> String {
         text.lowercased().split(whereSeparator:{$0.isWhitespace}).joined(separator:" ")
     }

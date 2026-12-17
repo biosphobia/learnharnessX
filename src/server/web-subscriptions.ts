@@ -1,3 +1,9 @@
+import * as tls from "node:tls";
+// The Android runtime is packaged without Termux's OpenSSL certificate prefix.
+// Keep verification enabled and use the roots shipped in Node.
+if(process.env.LH_ANDROID_HOST==="1" && process.platform==="android" && tls.rootCertificates.length) {
+ tls.setDefaultCACertificates([...tls.rootCertificates]);
+}
 /** Persistent Node web/dev owner. Never imported by client code. Desktop keeps
  * its existing main-process owner; a broken desktop IPC channel cannot fall
  * back to these files. One server process must own each configured auth dir. */

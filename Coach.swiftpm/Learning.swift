@@ -39,6 +39,8 @@ struct Resource:Identifiable,Codable {
     }
 }
 struct Course:Codable {
+    var timer:StudyTimer?
+    var uec:UECProgress?
     var settings = GoalSettings()
     var sources:[Resource] = []
     var route:[String] = []
@@ -242,7 +244,7 @@ struct DailyPlan {
         for c in data.skills.values { for key in c.needs { links[key,default:0] += 1 } }
         var scores:[(Concept,Double)] = []
         for c in data.skills.values {
-            guard let date = c.due else { continue }
+            guard !OralRound.skillKeys.contains(c.id), let date = c.due else { continue }
             let near = route.contains(c.id) && (deadline.map { (1...3).contains($0) } ?? false)
             let last = c.history.last
             let finalCheck = near && date > now && (last.map { now.timeIntervalSince($0.date) > 2*86400 } ?? false)
@@ -275,7 +277,7 @@ struct DailyPlan {
         }
         picks = chosen
         reviewMinutes = reserve-budget
-        let topics = course.route.compactMap { data.skills[$0] }
+        let topics = course.route.filter { !OralRound.skillKeys.contains($0) }.compactMap { data.skills[$0] }
         let open = topics.filter { c in
             c.remaining > 0 && c.needs.allSatisfy { data.skills[$0]?.history.last?.success == true }
         }
@@ -297,6 +299,7 @@ struct DailyPlan {
 
 extension Notebook {
     mutating func upgradeLearning() {
+        for i in lessons.indices where lessons[i].course?.uec != nil { lessons[i].upgradeUEC() }
         guard learning == nil else { return }
         var data = Learning()
         data.seed(lessons)
@@ -322,6 +325,7 @@ extension Notebook {
         return [first.id]+linked.prefix(2).map{$0.id}
     }
     mutating func accept(_ reply:Reply,action:Action,targets:[String],now:Date = Date()) {
+        guard lessons[active].course?.uec?.oral == nil else { return }
         upgradeLearning()
         var l = lessons[active]
         var data = learning ?? Learning()
@@ -329,6 +333,12 @@ extension Notebook {
         let assist = l.assisted == true
         var answer = reply
         if action == .answer {
+            if var u = course.uec {
+                if u.directive == nil && !u.checked.contains(u.index) { u.checked.append(u.index) }
+                u.record(reply.unitChecks ?? [],assisted:assist,now:now)
+                course.uec = u
+                course.quiet = false
+            }
             var checks = reply.checks ?? []
             if checks.isEmpty, let claim = reply.claim, let evidence = reply.evidence {
                 checks = [Judgment(name:claim,result:"independent",dimensions:["meaning"],evidence:evidence)]
@@ -372,7 +382,7 @@ extension Notebook {
         let next = plan.next.prefix(5).map{$0.name}
         var ids = targets
         ids.append(contentsOf:plan.next.prefix(8).map{$0.id})
-        ids.append(contentsOf:course.route.prefix(30))
+        ids.append(contentsOf:course.route.filter { !OralRound.skillKeys.contains($0) }.prefix(30))
         ids.append(contentsOf:plan.due.prefix(8).map{$0.id})
         var seen = Set<String>()
         var notes:[String] = []
@@ -394,6 +404,7 @@ extension Notebook {
         let byMethod = Dictionary(grouping:attempts,by:{$0.method})
         let results = byMethod.map { key,values in "\(key): \(values.filter{$0.success}.count)/\(values.count)" }
         return """
+        \(action.passive ? "" : (course.timer?.coachContext(now:plan.now) ?? ""))
         Today \(plan.now.formatted()). Target \(course.settings.target)%. Days available \(plan.days.map{String($0)} ?? "flexible"). Today estimates: \(plan.minutes) minutes remaining, \(plan.reviewMinutes) minutes for retrieval. \(plan.status). Recorded blocks \(method). Mock scores \(recent.compactMap{$0.percent}), losses \(marks).
         Priority new work \(next). Retrieval targets THIS TURN \(targets). Last exercise assisted: \(l.assisted == true). Elapsed seconds including pauses: \(Int(plan.now.timeIntervalSince(l.exercise?.start ?? plan.now))). Delayed results by exercise format, observational only: \(results).
         \(notes.joined(separator:"\n"))

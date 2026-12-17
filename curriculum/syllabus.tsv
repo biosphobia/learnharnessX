@@ -1,0 +1,79 @@
+M1|Fractions, signs, ratios & real numbers||30|1
+M2|Powers, roots, absolute value & rationalization|M1|30|2
+M3|Expansion, factoring & valid cancellation|M1|35|3
+M4|Linear systems, inequalities & sign cases|M1|35|4
+M5|Quadratics, roots, extrema & parameter ranges|M3 M4|50|5
+M6|Sets, implication, equivalence & counterexamples||25|6
+M7|Functions, domains, graph shifts, composition & inverses|M4|40|7
+M8|Lines, circles, loci & feasible regions|M5 M7|40|8
+M9|Triangle ratios, sine and cosine laws, area|M2 M4|40|9
+M10|Radians, unit circle, periodic graphs & trig equations|M7 M9|35|10
+M11|Angle sums, double angles & combining sinusoids|M10|35|11
+M12|Exponential and log laws, graphs & inequalities|M2 M7|40|12
+M13|Polynomial division, binomial theorem, identities & inequality proofs|M3 M6|40|13
+M14|Rational and radical functions, secants & rates of change|M2 M3 M7|35|14
+M15|One-sided limits, continuity, infinity & bounds|M14|50|15
+M16|Derivative by definition, differentiability & tangents|M15|50|17
+M17|Power, product, quotient & chain rules|M16|50|19
+M18|Trig, exponential & log derivatives from limits|M10 M12 M17|45|21
+M19|Sign charts, curvature, asymptotes & tangent conditions|M17|45|23
+M20|Optimization, endpoints, mean value theorem & proofs|M6 M19|50|24
+M21|Rectangle sums, signed area & definite integrals|M15|45|25
+M22|Antiderivatives, fundamental theorem & moving bounds|M17 M21|50|27
+M23|Substitution, changed bounds & symmetry|M22|40|29
+M24|Integration by parts & repeated products|M22|40|30
+M25|Trig integrals, partial fractions & method selection|M11 M13 M18 M23|45|32
+M26|Area between curves, intersections & sign changes|M5 M22|35|28
+M27|Cross sections, volumes & solids of revolution|M26|40|33
+M28|Arithmetic and geometric sequences, sums & sigma|M2 M3|35|35
+M29|Differences, telescoping, recurrences & fixed points|M28|45|37
+M30|Induction, base cases & proof repair|M6 M28|30|38
+M31|Sequence limits, infinite series & convergence|M15 M28|40|39
+M32|Plane vectors, dot products, projections & intersections|M9|40|40
+M33|Space vectors, coordinates, planes & distances|M32|40|41
+M34|Triangle centers, similarity, circles, constructions & solid geometry|M2|40|42
+M35|Conics, focal properties, parametric & polar curves|M8 M10|50|44
+M36|Parametric derivatives, speed, motion & arc length|M17 M22|40|34
+M37|Complex roots, higher equations, polar form, rotations & loci|M5 M10 M13|55|46
+M38|Counting, conditional probability, independence & expectation|M1 M6|50|48
+M39|Divisibility, Euclid, congruences, integer equations & bases|M1|35|49
+M40|数学Ⅰ data, spread, outliers, correlation & testing intuition|M1|35|50
+P1|Units, dimensions, measurement & graph interpretation||25|1
+P2|Displacement, velocity, acceleration & relative motion|P1 M4|35|3
+P3|Force diagrams, Newton’s laws, friction & connected bodies|P2 M9|45|9
+P4|Projectile motion, independent axes & trajectories|P2 M9|30|12
+P5|Torque, rigid-body equilibrium & center of mass|P3|30|24
+P6|Work, power, energy conservation & dissipation|P3|40|19
+P7|Impulse, momentum, collisions & restitution|P3|35|17
+P8|Circular motion, gravity, orbits & escape energy|P6|40|57
+P9|Springs, pendulums & simple harmonic motion|P6 M10|35|26
+P10|Pressure, buoyancy, calorimetry & phase changes|P1 M4|35|29
+P11|Ideal gases, molecular motion, first law & heat engines|P10|45|33
+P12|Wave propagation, superposition, reflection & interference|P1 M9|35|35
+P13|Sound, standing waves, resonance, beats & Doppler effect|P12|35|37
+P14|Refraction, lenses, diffraction, interference & polarization|P12|40|40
+P15|Charge, fields, potential, conductors & capacitors|P1 M4|45|43
+P16|Current, resistance, DC networks, power & meters|P15|40|47
+P17|Magnetic fields, forces, charged particles & induction|P15 P16|45|52
+P18|Inductance, AC circuits, resonance, transformers & EM waves|P17 M10|40|54
+P19|Photons, photoelectric effect, matter waves & spectra|P12 P15|35|60
+P20|Nuclei, radiation, half-life, mass defect & particle physics|P1 M2|30|62
+I1|Information society, problem formulation, ethics & rights||20|61
+I2|Privacy, security, authentication & risk controls|I1|25|61
+I3|Audience, accessible information design & usability tests||20|61
+I4|Binary, hexadecimal, signed numbers, rounding & overflow||25|2
+I5|Text, image and sound encoding, sampling & compression|I4|30|15
+I6|Boolean logic, gates, adders, CPU, memory & operating systems|I4|35|11
+I7|Variables, branches, loops, arrays, functions & tracing||40|5
+I8|Nested loops, invariants, termination & boundary tests|I7|30|49
+I9|Search, sorting, comparison counts & efficiency|I8|35|18
+I10|Modelling, simulation, randomness, error & validation|I7|35|25
+I11|Networks, addressing, protocols, DNS & transfer time|I4|30|42
+I12|Information systems, relational keys, joins & queries||25|39
+I13|Data collection, measurement scales, bias, cleaning & charts||25|32
+I14|Data analysis, correlation, prediction & model validation|I13 M40|30|63
+J1|読解 · identify referents, connectives, claim & reasoning||30|10
+J2|要約 · preserve scope, contrast & evidence under a character limit|J1|30|4
+J3|論証 · challenge assumptions, interpret data & cite text|J1|35|23
+J4|小論文 · thesis, evidence, objection & rebuttal|J3|45|44
+J5|推敲 · precise Japanese, cohesion, register & timed revision|J2 J4|35|51

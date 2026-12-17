@@ -1,3 +1,5 @@
+import {changeTimer} from "../../src/core/android-study/stopwatch.ts";
+import {choose,recordUnits} from "../../src/core/android-study/adaptive.ts";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { initial,move,left } from "../../src/core/android-study/engine.ts";
@@ -7,14 +9,33 @@ const d=process.env.LH_DATA_DIR;
 const load=name=>JSON.parse(fs.readFileSync(d+"/"+name+".json","utf8"));
 if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
- assert.equal(next.work.length,2);
+ assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
+ assert.equal(next.courses[3].uec.directive.unit,"P2");
+ assert.equal(next.courses[3].uec.coverage.M3.passes,2);
+ assert.equal(next.courses[3].uec.coverage.M3.at,1797371523250);
+ assert.equal(next.courses[1].timer.runs[0].elapsed,60000);
+ assert.equal(next.courses[1].timer.runs[0].ended,1797285258250);
+ assert.equal(next.courses[1].exams[0].items[1].photos[0].tag,"Q2 only");
+ assert.equal(next.work.length,2);assert.equal(next.tools.length,2);
  assert.equal(next.courses[1].exams[0].items[1].seconds,55);
  assert.equal(receive(next,load("again")),next);
  console.log("Second Android import verified");
 }else{
- const a=receive(initial(),load("out"));assert.ok(saveStudy(a,true));
+ const a=receive(initial(),load("out"),true);assert.ok(saveStudy(a,true));
+ const adaptive=a.courses[3];
+ assert.equal(adaptive.uec.directive.unit,"M3");
+ assert.equal(adaptive.uec.coverage.M3.at,1797285123250);
+ recordUnits(adaptive.uec,[{unit:"M3",result:"independent",evidence:"Changed graph, preserved hole"}],false,1797371523250);
+ choose(adaptive,{directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:"速度を説明してください。"}},1797371523250);
  const c=a.courses[a.active],exam=c.exams[0];
- assert.equal(c.deadline,"2027-02-14");assert.equal(c.files[0].images.length,2);
+ assert.deepEqual(a.courses[2].uec.oral,{index:0,step:1});
+ assert.equal(c.uec.index,14);c.uec.checked.push(14);assert.equal(c.deadline,"2027-02-14");assert.equal(c.files[0].images.length,2);
+ assert.equal(c.timer.runs[0].marks[0].label,"Q1 · 力");
+ assert.equal(c.history[0].photos[0].data,"/9j/");
+ assert.equal(exam.items[0].photos[0].tag,"Q1 diagram");
+ exam.items[1].photos=[{tag:"Q2 only",data:"/9j/"}];
+ changeTimer(c,{mode:"mark",label:"Q2 · proof"},1797285163250,"");
+ changeTimer(c,{mode:"pause"},1797285178250,"");
  assert.equal(left(exam,1797285223250),1700);
  assert.equal(exam.items[1].answer,"partial");exam.items[1].answer="done";
  exam.items[1].photo="data:image/jpeg;base64,AQID";move(exam,0,1797285223250);
@@ -22,5 +43,5 @@ if(process.argv[2]==="again"){
  assert.ok(saveStudy(a));
  assert.throws(()=>receive(a,load("out")));
  assert.throws(()=>receive(a,{format:"Coach/1"}));
- fs.writeFileSync(d+"/back.json",JSON.stringify(transfer(readStudy())));
+ fs.writeFileSync(d+"/back.json",JSON.stringify(transfer(readStudy(),true)));
 }

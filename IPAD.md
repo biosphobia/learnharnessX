@@ -2,12 +2,12 @@
 
 A standalone Swift Playground learning app derived from the teaching approach of [biosphobia/learnharnessX](https://github.com/biosphobia/learnharnessX/tree/793b3deb355af0397268783cff6d08af948288a2), based on LearnHarness. See START-HERE.txt for setup, limits and privacy.
 
-The lesson design adapts the teaching methodology, probe doctrine, teacher method and prediction cycle, practice doctrine and thinking-field guidance from docs/teaching-methodology.md and src/agent/prompts in that revision. The iPad implementation replaces the desktop runtime and plugin tools with a SwiftUI workspace and an editable set of focused instructions. Distributed under AGPL-3.0, see LICENSE. Changes dated December 14, 2026.
+The lesson design adapts the teaching methodology, probe doctrine, teacher method and prediction cycle, practice doctrine and thinking-field guidance from docs/teaching-methodology.md and src/agent/prompts in that revision. The iPad implementation replaces the desktop runtime and plugin tools with a SwiftUI workspace and an editable set of focused instructions. Distributed under AGPL-3.0, see LICENSE. Changes dated December 17, 2026.
 
 Run portable tests from this folder with a Swift 6 toolchain.
 
 ```sh
-swiftc Coach.swiftpm/Study.swift Coach.swiftpm/Stream.swift Coach.swiftpm/Exchange.swift Coach.swiftpm/SpeechArchive.swift Coach.swiftpm/PluginCore.swift Coach.swiftpm/Starter.swift Coach.swiftpm/PluginPage.swift Coach.swiftpm/Learning.swift Coach.swiftpm/Assessments.swift Coach.swiftpm/Polynomial.swift Verification/main.swift -o /tmp/coach-check
+swiftc Coach.swiftpm/Study.swift Coach.swiftpm/StudyTimer.swift Coach.swiftpm/UEC.swift Coach.swiftpm/UECData.swift Coach.swiftpm/Handoff.swift Coach.swiftpm/Stream.swift Coach.swiftpm/Exchange.swift Coach.swiftpm/SpeechArchive.swift Coach.swiftpm/PluginCore.swift Coach.swiftpm/Starter.swift Coach.swiftpm/PluginPage.swift Coach.swiftpm/Learning.swift Coach.swiftpm/Assessments.swift Coach.swiftpm/Polynomial.swift Verification/main.swift -o /tmp/coach-check
 /tmp/coach-check
 ```
 

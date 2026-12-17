@@ -1,3 +1,4 @@
+import {upgradeUEC} from "../core/android-study/uec.ts";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,13 +10,14 @@ const location = path.join(/* turbopackIgnore: true */ PATHS.data, "android-stud
 export function readStudy(): Ledger {
 	const db = fs.existsSync(location) ? JSON.parse(fs.readFileSync(location, "utf8")) : initial();
 	if (db.version !== 1) throw Error("Unsupported study file. Saved data left intact.");
+ db.courses.forEach(upgradeUEC);
 	return db;
 }
 // One on-device Node process. Do not await between comparing the revision and replacing the file.
-export function saveStudy(db: Ledger, importing = false) {
+export function saveStudy(db: Ledger, importing: boolean | "tools" = false) {
 	if (db.revision !== readStudy().revision) return false;
 	fs.mkdirSync(PATHS.data, { recursive: true });
-	if (importing && fs.existsSync(location)) {
+	if (importing === true && fs.existsSync(location)) {
 		const backup = path.join(/* turbopackIgnore: true */ PATHS.data, "before-transfer-" + randomUUID() + ".json");
 		writeFileAtomicSync(backup, fs.readFileSync(location, "utf8"), { mode: 0o600 });
 	}

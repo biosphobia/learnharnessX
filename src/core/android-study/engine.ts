@@ -41,6 +41,7 @@ export interface Skill extends Topic {
 	lastPass?: number;
 }
 export interface Item {
+ photos?:import("./photos.ts").TaggedPhoto[];
 	photo?: string;
 	preview?: string;
 	question: string;
@@ -73,6 +74,8 @@ export interface Source {
 	images?: string[];
 }
 export interface Course {
+ timer?:import("./stopwatch.ts").StudyTimer;
+ uec?:import("./uec.ts").UECProgress;
 	id: string;
 	goal: string;
 	deadline: string;
@@ -82,13 +85,14 @@ export interface Course {
 	share: number;
 	route: string[];
 	files: Source[];
-	history: { photo?: string; speaker: string; text: string }[];
+	history: { photos?:import("./photos.ts").TaggedPhoto[]; photo?: string; speaker: string; text: string }[];
 	exams: Exam[];
 	quiet: boolean;
 	exercise?: { start: number; review: boolean; help: boolean; method: string; targets: string[] };
 	chat?: string;
 }
 export interface Ledger {
+ tools?: import("../../server/study-tools.ts").StudyTool[];
 	paperPages?: string[];
 	transfer?: { head: string; parents: string[]; original?: unknown };
 	model?: string;
@@ -274,7 +278,7 @@ export function plan(db: Ledger, now = Date.now(), c = db.courses[db.active]!) {
 	for (const s of Object.values(db.skills)) for (const p of s.needs) links.set(p, (links.get(p) ?? 0) + 1);
 	const ranked: { id: string; score: number }[] = [];
 	for (const [id, s] of Object.entries(db.skills)) {
-		if (!s.due) continue;
+		if (!s.due || /^Oral \d+ · /.test(s.name)) continue;
 		const near = route.has(id) && days !== null && days > 0 && days <= 3;
 		const last = s.attempts.at(-1);
 		if (s.due > now && !(near && last && now - last.at > 2 * DAY)) continue;
@@ -306,7 +310,7 @@ export function plan(db: Ledger, now = Date.now(), c = db.courses[db.active]!) {
 			picks.push(id);
 			budget = Math.max(0, budget - cost);
 		}
-	const topics = c.route.map((id) => db.skills[id]!).filter(Boolean);
+	const topics = c.route.map((id) => db.skills[id]!).filter(s=>s && !/^Oral \d+ · /.test(s.name));
 	const value = (s: Skill) =>
 		((s.weight + Math.min(6, links.get(key(s.name)) ?? 0)) *
 			(!s.attempts.length ? 1 : s.attempts.at(-1)?.result === "independent" ? 0.18 : 2)) /
@@ -368,7 +372,7 @@ export function grade(ex: Exam, rows: Grade[]) {
 		if (!row || !Number.isInteger(row.score) || row.score < 0 || row.score > q.marks || seen.has(row.number))
 			throw Error("Invalid marks");
 		seen.add(row.number);
-		if (!q.answer.trim() && !q.photo && !q.preview)
+		if (!q.answer.trim() && !q.photo && !q.photos?.length && !q.preview)
 			return { ...q, score: 0, category: "Unanswered", feedback: "No work submitted." };
 		checks.push(...(row.checks ?? []));
 		return { ...q, score: row.score, category: row.category, feedback: row.feedback };

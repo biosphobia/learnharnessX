@@ -26,7 +26,7 @@ import AVFoundation
         AVSpeechSynthesisVoice.speechVoices().sorted { $0.quality.rawValue > $1.quality.rawValue }
     }
     override init() { super.init(); synth.delegate = self }
-    func speak(_ text:String,_ prefs:Preferences) {
+    func speak(_ text:String,_ prefs:Preferences,japanese:Bool = false) {
         guard !text.isEmpty, text != "SILENT" else { return }
         if listening && !headset { endCapture() }
         let audio = AVAudioSession.sharedInstance()
@@ -34,8 +34,9 @@ import AVFoundation
             if !listening { try audio.setCategory(.playback,mode:.spokenAudio); try audio.setActive(true) }
         } catch { warning = error.localizedDescription }
         let math = ["²":" squared ","³":" cubed ","√":" square root of ","×":" times ","÷":" divided by ","=":" equals ","≤":" less than or equal to ","≥":" greater than or equal to ","π":" pi ","−":" minus "]
-        let u = AVSpeechUtterance(string:math.reduce(text) { $0.replacingOccurrences(of:$1.key,with:$1.value) })
-        u.voice = AVSpeechSynthesisVoice(identifier:prefs.voice) ?? choices.first(where: { $0.language == "en-US" }) ?? AVSpeechSynthesisVoice(language:"en-US")
+        let u = AVSpeechUtterance(string:japanese ? text : math.reduce(text) { $0.replacingOccurrences(of:$1.key,with:$1.value) })
+        if japanese { u.voice = choices.first(where:{ $0.language == "ja-JP" }) ?? AVSpeechSynthesisVoice(language:"ja-JP") }
+        else { u.voice = AVSpeechSynthesisVoice(identifier:prefs.voice) ?? choices.first(where: { $0.language == "en-US" }) ?? AVSpeechSynthesisVoice(language:"en-US") }
         u.rate = prefs.rate
         speaking = true
         synth.speak(u)
@@ -52,12 +53,16 @@ import AVFoundation
             if self.listening && !self.tapped { self.capture() }
         }
     }
-    func enable() async {
+    private var recognitionLocale = "en-US"
+    func enable(japanese:Bool = false) async {
+        let attempt = UUID()
+        generation = attempt
         warning = ""
         let granted = await AVAudioApplication.requestRecordPermission()
         let status = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning:$0) } }
         guard granted, status == .authorized else { warning = "Allow microphone and speech recognition in Settings."; return }
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard generation == attempt, UIApplication.shared.applicationState == .active else { return }
+        recognitionLocale = japanese ? "ja-JP" : "en-US"
         do {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker,.allowBluetooth])
@@ -70,8 +75,8 @@ import AVFoundation
     private var recognizer: SFSpeechRecognizer?
     private func capture() {
         guard listening, !tapped, (!speaking || headset) else { return }
-        guard let rec = SFSpeechRecognizer(locale:Locale(identifier:"en-US")), rec.isAvailable, rec.supportsOnDeviceRecognition else {
-            warning = "On-device US English recognition unavailable. Use keyboard dictation or type."
+        guard let rec = SFSpeechRecognizer(locale:Locale(identifier:recognitionLocale)), rec.isAvailable, rec.supportsOnDeviceRecognition else {
+            warning = "On-device recognition unavailable for \(recognitionLocale). Use keyboard dictation or type."
             stop(); return
         }
         recognizer = rec

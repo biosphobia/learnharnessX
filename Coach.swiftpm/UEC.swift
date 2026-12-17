@@ -1,0 +1,452 @@
+import Foundation
+
+struct CoachDirective:Codable, Equatable {
+    let unit:String
+    let reason:String
+    let minutes:Int
+    let task:String
+    var topic:SyllabusUnit? { UECPlan.data.syllabus.first { $0.id == unit } }
+    var valid:Bool {
+        topic != nil && (1...60).contains(minutes) &&
+        reason.utf16.count <= 400 && task.utf16.count <= 5000 &&
+        !reason.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+        !task.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+}
+struct CoachChoice:Decodable {
+    let directive:CoachDirective
+}
+struct UnitCheck:Decodable {
+    let unit:String
+    let result:String
+    let evidence:String
+}
+extension UnitCheck {
+    // An optional, malformed coverage note must not discard valid teaching feedback.
+    enum CodingKeys:String,CodingKey { case unit, result, evidence }
+    init(from decoder:Decoder) throws {
+        let c = try? decoder.container(keyedBy:CodingKeys.self)
+        unit = (try? c?.decode(String.self,forKey:.unit)) ?? ""
+        result = (try? c?.decode(String.self,forKey:.result)) ?? ""
+        evidence = (try? c?.decode(String.self,forKey:.evidence)) ?? ""
+    }
+}
+struct UnitRecord:Codable {
+    let result:String
+    let at:Double // Unix milliseconds in both clients, independent of Swift's Codable Date format.
+    let passes:Int
+    let evidence:String
+    var valid:Bool {
+        ["independent","assisted","miss"].contains(result) && at.isFinite && at >= 0 &&
+        (result == "independent" ? passes > 0 : passes == 0) &&
+        evidence.utf16.count <= 300 && !evidence.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+    var label:String {
+        if result == "independent" { return passes > 1 ? "Repeated independently" : "First independent pass" }
+        return result == "assisted" ? "With help" : "Gap"
+    }
+}
+struct UECProgress: Codable {
+    var index = 0
+    var checked:[Int] = []
+    var seen:[Int] = []
+    var oral:OralRound?
+    var directive:CoachDirective?
+    var coverage:[String:UnitRecord] = [:]
+    var row:UECLesson { UECPlan.data.rows[index] }
+    var reference:Int { directive?.topic?.row ?? index }
+    var diagnostic:Bool { !checked.contains(0) }
+    var challenge:String {
+        if let d = directive { return d.task + "\n\n" + d.reason + " · \(d.minutes) min" }
+        return "UEC · "+row.date+" · "+row.title+"\n\n"+row.question+"\n\n"+row.partner
+    }
+    func instructions(check:Bool) -> String {
+        let plan = UECPlan.data
+        var prompt = "\n"+plan.coach+"\n"+plan.budget
+        if diagnostic { prompt += "\nDiagnose now on Check." }
+        else { prompt += "\nAssessment submitted. Follow the latest unresolved task. Calendar dates are reference material only." }
+        if check { prompt += "\n"+plan.unitCheck+"\nMode CHECK. Include the regular message and checks." }
+        return prompt
+    }
+    init() {}
+    enum CodingKeys: CodingKey { case index, checked, seen, oral, directive, coverage }
+    init(from decoder:Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        index = try c.decode(Int.self,forKey:.index)
+        checked = try c.decode([Int].self,forKey:.checked)
+        seen = try c.decode([Int].self,forKey:.seen)
+        oral = try c.decodeIfPresent(OralRound.self,forKey:.oral)
+        directive = try c.decodeIfPresent(CoachDirective.self,forKey:.directive)
+        coverage = try c.decodeIfPresent([String:UnitRecord].self,forKey:.coverage) ?? [:]
+        if let r = oral {
+            guard !diagnostic, UECPlan.data.oral.indices.contains(r.index), (0...2).contains(r.step) else {
+                throw Failure("Invalid oral round.")
+            }
+        }
+        let valid = UECPlan.data.rows.indices
+        guard valid.contains(index),checked.count <= 71,seen.count <= 71,
+              (checked + seen).allSatisfy({valid.contains($0)}) else { throw Failure("Invalid UEC progress.") }
+        let ids = Set(UECPlan.data.syllabus.map{$0.id})
+        guard directive.map({!diagnostic && $0.valid}) ?? true,
+              coverage.allSatisfy({ids.contains($0.key) && $0.value.valid}) else { throw Failure("Invalid Coach lesson or syllabus evidence.") }
+    }
+    mutating func record(_ checks:[UnitCheck], assisted:Bool, now:Date) {
+        let ids = Set(UECPlan.data.syllabus.map{$0.id})
+        var used = Set<String>()
+        let at = floor(now.timeIntervalSince1970 * 1000)
+        for check in checks.prefix(8) {
+            guard ids.contains(check.unit), !used.contains(check.unit) else { continue }
+            let result = assisted && check.result == "independent" ? "assisted" : check.result
+            let previous = coverage[check.unit]
+            guard (previous?.at ?? 0) <= at else { continue }
+            var passes = result == "independent" ? 1 : 0
+            if passes == 1, let previous, previous.result == "independent" {
+                let delayed = at - previous.at >= 86_400_000
+                passes = min(previous.passes,9_007_199_254_740_990) + (delayed ? 1 : 0)
+            }
+            let evidence = check.evidence.trimmingCharacters(in:.whitespacesAndNewlines)
+            let record = UnitRecord(result:result,at:at,passes:passes,evidence:evidence)
+            if record.valid {
+                coverage[check.unit] = record
+                used.insert(check.unit)
+            }
+        }
+    }
+}
+
+// This is a workload estimate, never a ranking of lessons. Coach receives the whole graph.
+struct UECPace {
+    static let timed = [55,56,59,65,66,67]
+    static let subjects = [("M","Math"),("P","Physics"),("I","Informatics"),("J","Japanese")]
+    static var jst:Calendar {
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = TimeZone(identifier:"Asia/Tokyo")!
+        return calendar
+    }
+    static func dateString(_ now:Date) -> String {
+        let formatter = StudyTransfer.calendarDate
+        formatter.timeZone = jst.timeZone
+        return formatter.string(from:now)
+    }
+    static func sealed(_ index:Int,now:Date = Date()) -> Bool {
+        (index == 65 || index == 66) && dateString(now) < UECPlan.data.rows[index].date
+    }
+    let today:String
+    let days:Int
+    let capacity:Int
+    let remaining:Int
+    let minutes:Int
+    let firstPass:Int
+    let repeated:Int
+    let subjectSummary:[String]
+    let neglected:[String]
+    let reserved:Int?
+    let forecast:String
+    init(_ book:Notebook, now:Date = Date()) {
+        let course = book.lessons[book.active].course ?? Course()
+        let progress = course.uec ?? UECProgress()
+        let settings = course.settings
+        let calendar = Self.jst
+        let date = Self.dateString(now)
+        today = date
+        reserved = Self.timed.first { UECPlan.data.rows[$0].date == date }
+        let start = calendar.startOfDay(for:now)
+        let exam = calendar.date(from:DateComponents(year:2027,month:2,day:25))!
+        let count = max(0,calendar.dateComponents([.day],from:start,to:exam).day ?? 0)
+        days = count
+        let spent = (book.learning?.work ?? []).filter { calendar.isDate($0.day,inSameDayAs:now) }.reduce(0){$0 + $1.seconds}/60
+        var budget = 0, left = 0, ordinaryDays = 0
+        let formatter = StudyTransfer.calendarDate
+        formatter.timeZone = calendar.timeZone
+        for offset in 0..<min(count,3650) {
+            guard let day = calendar.date(byAdding:.day,value:offset,to:start) else { continue }
+            let allowance = calendar.isDateInWeekend(day) ? settings.weekend : settings.weekday
+            let free = max(0,allowance - (offset == 0 ? spent : 0))
+            if offset == 0 { left = free }
+            let key = formatter.string(from:day)
+            if key == "2027-02-24" { continue }
+            let timed = Self.timed.first { UECPlan.data.rows[$0].date == key }
+            let reserve = timed.map { [59,67].contains($0) ? 75 : 120 } ?? 0
+            if timed == nil { ordinaryDays += 1 }
+            budget += max(0,free - reserve)
+        }
+        minutes = left
+        capacity = budget * 7 / 10
+        let units = UECPlan.data.syllabus
+        remaining = units.reduce(0) { total,unit in
+            let record = progress.coverage[unit.id]
+            if record?.result == "independent" { return total }
+            return total + (record?.result == "assisted" ? (unit.minutes+1)/2 : unit.minutes)
+        }
+        firstPass = progress.coverage.values.filter{$0.passes > 0}.count
+        repeated = progress.coverage.values.filter{$0.passes > 1}.count
+        subjectSummary = Self.subjects.map { prefix,name in
+            let group = units.filter{$0.id.hasPrefix(prefix)}
+            let pending = group.filter{(progress.coverage[$0.id]?.passes ?? 0) == 0}
+            let remaining = pending.reduce(0) { $0 + (progress.coverage[$1.id]?.result == "assisted" ? ($1.minutes+1)/2 : $1.minutes) }
+            return "\(name) · \(pending.count)/\(group.count) still need independent evidence · ~\(remaining) min"
+        }
+        let activeID = book.lessons[book.active].id
+        let first = book.learning?.work.filter { $0.lesson == activeID }.map { $0.day }.min() ?? now
+        let cutoffDay = calendar.date(byAdding:.day,value:-4,to:start) ?? start
+        neglected = Self.subjects.compactMap { prefix,name in
+            let group = units.filter{$0.id.hasPrefix(prefix)}
+            guard group.contains(where:{ (progress.coverage[$0.id]?.passes ?? 0) == 0 }) else { return nil }
+            let millis = group.compactMap { progress.coverage[$0.id]?.at }.max()
+            let last = millis.map { Date(timeIntervalSince1970:$0/1000) } ?? first
+            return calendar.startOfDay(for:last) <= cutoffDay ? name : nil
+        }
+        if days == 0 { forecast = "UEC exam date reached" }
+        else if remaining > capacity {
+            let gap = remaining-capacity
+            let extra = Int(ceil(Double(gap)/0.7/Double(max(1,ordinaryDays))))
+            forecast = "Coverage at risk · about \(gap) focused minutes short." +
+                (ordinaryDays > 0 ? " Budget about \(extra) extra minutes per regular day." : " Protect timed work and repair the largest gaps.")
+        }
+        else { forecast = "Estimated cushion · \(capacity-remaining) focused minutes" }
+    }
+}
+
+extension Lesson {
+    mutating func loadUEC(_ index:Int,now:Date = Date()) {
+        var c = course ?? Course()
+        var u = c.uec ?? UECProgress()
+        guard !hasPhotoDraft, u.oral == nil, UECPlan.data.rows.indices.contains(index), !UECPace.sealed(index,now:now), index == 0 || !u.diagnostic else { return }
+        if c.uec == nil {
+            goal = UECPlan.data.goal
+            c.settings = GoalSettings(date:StudyTransfer.calendarDate.date(from:"2027-02-25"),target:78,weekday:60,weekend:60,reviewPercent:20)
+        }
+        u.directive = nil
+        u.index = index
+        plan = []
+        confidence = "Unrated"
+        c.uec = u
+        c.quiet = u.diagnostic
+        course = c
+        phase = u.diagnostic ? .probe : .teach
+        focus = u.row.title
+        exercise = Exercise(targets:[],start:now,review:false,method:"UEC "+String(index+1))
+        assisted = u.seen.contains(index)
+        entries.append(Entry(coach:true,text:u.challenge))
+    }
+}
+
+extension Lesson {
+    mutating func upgradeUEC() {
+        guard var u = course?.uec, goal == "UEC 前期 · 380+/500 · Math, Physics, Informatics, English" else { return }
+        goal = UECPlan.data.goal
+        if course?.settings.target == 76 { course?.settings.target = 78 }
+        let mocks = [59,67]
+        let old = u.checked.filter { mocks.contains($0) }
+        if !old.isEmpty {
+            let dates = old.map { UECPlan.data.rows[$0].date }.joined(separator:", ")
+            entries.append(Entry(coach:true,text:"Previous language practice checked on "+dates+". The new Japanese mocks need separate attempts."))
+        }
+        u.checked.removeAll { mocks.contains($0) }
+        u.seen.removeAll { mocks.contains($0) }
+        course?.uec = u
+        if (u.index == 0 && u.diagnostic) || mocks.contains(u.index) {
+            focus = u.row.title
+            entries.append(Entry(coach:true,text:u.challenge))
+        }
+    }
+}
+
+struct OralRound:Codable, Equatable {
+    let index:Int
+    var step = 0
+    static let skillKeys:Set<String> = Set(UECPlan.data.oral.indices.map { OralRound(index:$0).key })
+    var task:OralTask { UECPlan.data.oral[index] }
+    var method:String { "Oral \(index + 1)" }
+    var name:String { method + " · " + task.subject }
+    var key:String { Concept.key(name) }
+    var effort:CoachEffort { step == 2 ? .xhigh : .high }
+    var stage:String { ["Explain","Defend","Adapt"][step] }
+    func question(review:Bool) -> String {
+        review ? task.question + "\n\n再挑戦 · " + task.retry : task.question
+    }
+    func context(lesson:Lesson,answer:String) throws -> (text:String, images:[Data]) {
+        var images = [Data]()
+        func attach(_ photos:[TaggedPhoto]?) -> [String] {
+            (photos ?? []).map { page in
+                images.append(page.data)
+                return page.reference(images.count)
+            }
+        }
+        let dialogue = lesson.entries.suffix(2 * step + 1).map { e -> [String:Any] in
+            var line:[String:Any] = ["speaker":e.coach ? "Examiner" : "Student","text":e.text]
+            if let image = e.photo {
+                images.append(image)
+                line["image"] = String(images.count)
+            }
+            line["pages"] = attach(e.photos)
+            return line
+        }
+        let review = lesson.exercise?.review == true
+        let body:[String:Any] = [
+            "step":step, "subject":task.subject, "question":question(review:review),
+            "review":review, "why":task.why, "change":task.change, "key":task.key,
+            "recent":dialogue, "answer":answer,
+            "currentPages":attach(lesson.draftPhotos),
+            "timing":lesson.course?.timer?.coachContext() ?? ""
+        ]
+        let text = String(decoding:try JSONSerialization.data(withJSONObject:body),as:UTF8.self)
+        return (text,images)
+    }
+}
+
+struct OralReply:Decodable {
+    var message:String
+    var scores:[Int]?
+}
+
+extension Notebook {
+    func dueOral(now:Date = Date()) -> [OralRound] {
+        guard let data = learning else { return [] }
+        return UECPlan.data.oral.indices.compactMap { i -> (OralRound,Int,Date)? in
+            let r = OralRound(index:i)
+            guard let due = data.skills[r.key]?.due, due <= now else { return nil }
+            return (r,data.skills[r.key]?.history.last?.success == false ? 0 : 1,due)
+        }.sorted { ($0.1,$0.2,$0.0.index) < ($1.1,$1.2,$1.0.index) }.map { $0.0 }
+    }
+
+    @discardableResult mutating func startOral(_ index:Int,now:Date = Date()) -> Bool {
+        guard UECPlan.data.oral.indices.contains(index), lessons[active].thoughts.isEmpty, !lessons[active].hasPhotoDraft,
+              let course = lessons[active].course,
+              let progress = course.uec, !course.quiet, !progress.diagnostic, progress.oral == nil,
+              course.exams.last.map({$0.percent == nil}) != true else { return false }
+        let r = OralRound(index:index)
+        let review = learning?.skills[r.key]?.history.isEmpty == false
+        var l = lessons[active]
+        l.pages.append(SheetData())
+        l.page = l.pages.count - 1
+        l.course?.uec?.oral = r
+        l.course?.quiet = true
+        l.assisted = false
+        l.exercise = Exercise(targets:[],start:now,review:review,method:r.method)
+        l.entries.append(Entry(coach:true,text:r.question(review:review)))
+        lessons[active] = l
+        return true
+    }
+
+    mutating func leaveOral() {
+        var l = lessons[active]
+        guard l.course?.uec?.oral != nil else { return }
+        l.course?.uec?.oral = nil
+        l.course?.quiet = false
+        l.assisted = false
+        l.exercise = nil
+        l.entries.append(Entry(coach:true,text:"Round ended without a grade. Return to Study for the written question or another oral round."))
+        lessons[active] = l
+    }
+
+    // A single independent assessment spans all three answers. Never count
+    // the intermediate checks or an invalid response as written progress.
+    @discardableResult mutating func acceptOral(_ reply:OralReply,answer:String,photo:Data?,photos:[TaggedPhoto]? = nil,now:Date = Date()) throws -> String {
+        var l = lessons[active]
+        guard var c = l.course, var r = c.uec?.oral else { throw Failure("No active oral round.") }
+        var message = reply.message.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard message.utf16.count <= 12000, reply.scores.map({ $0.count == 5 && $0.allSatisfy({(0...2).contains($0)}) }) ?? true else {
+            throw Failure("The examiner returned an invalid reply. Your work is still here. Tap Check again.")
+        }
+        if r.step < 2 {
+            if message.isEmpty || message == "SILENT" { message = r.step == 0 ? r.task.why : r.task.change }
+            r.step += 1
+            c.uec?.oral = r
+        } else {
+            guard !message.isEmpty, message != "SILENT", let scores = reply.scores else {
+                throw Failure("The examiner returned an incomplete grade. Your work is still here. Tap Check again.")
+            }
+            let skills = scores.prefix(4)
+            let result = skills.contains(0) ? "miss" : (skills.contains(1) ? "assisted" : "independent")
+            let labels = ["Concept","Method","Accuracy","Transfer","Japanese clarity"]
+            let marks = zip(labels,scores).map { "\($0.0) \($0.1)/2" }.joined(separator:" · ")
+            let evidence = marks + "\n" + message
+            let check = Judgment(name:r.name,result:result,dimensions:["meaning","execution","transfer"],evidence:evidence)
+            var data = learning ?? Learning()
+            data.assess([check],lesson:&l,course:&c,now:now)
+            data.skills[r.key]?.minutes = 8
+            learning = data
+            c.uec?.oral = nil
+            c.quiet = false
+            l.assisted = false
+            l.exercise = nil
+            message = evidence
+        }
+        l.course = c
+        l.entries.append(Entry(coach:false,photo:photo,photos:photos,text:answer))
+        if l.draftPhotos == photos { l.draftPhotos = nil }
+        l.entries.append(Entry(coach:true,text:message))
+        lessons[active] = l
+        return message
+    }
+}
+
+extension Notebook {
+    // Passed as input data, never interpolated into system instructions.
+    func uecContext(choosing:Bool, now:Date = Date()) -> String {
+        let l = lessons[active]
+        guard let c = l.course, let progress = c.uec else { return "" }
+        let pace = UECPace(self,now:now)
+        let plan = UECPlan.data
+        let prior = progress.directive?.unit ?? "none"
+        let graph = plan.syllabus.map { unit -> String in
+            let label = "\(unit.id) \(unit.title)" + (choosing ? " | needs \(unit.needs.joined(separator:",")) | \(unit.minutes)m" : "")
+            guard let record = progress.coverage[unit.id] else { return label + " | unknown" }
+            let date = UECPace.dateString(Date(timeIntervalSince1970:record.at/1000))
+            return label + " | \(date) \(record.result) x\(record.passes) \(record.evidence)"
+        }
+        let reserve = UECPace.timed.map { plan.rows[$0].date + " " + plan.rows[$0].title }
+        let oral = (learning?.skills ?? [:]).values.filter { OralRound.skillKeys.contains($0.id) }
+            .compactMap { $0.history.last }.sorted { $0.date > $1.date }.prefix(6).map {
+                "\(UECPace.dateString($0.date)) \($0.method) \($0.result) \($0.evidence.prefix(300))"
+            }
+        let context = """
+        JST \(pace.today), \(pace.days) study days left until 2027-02-25. Time remaining today \(pace.minutes) min. Weekday \(c.settings.weekday), weekend \(c.settings.weekend) min.
+        First-pass estimate \(pace.remaining) min vs focused capacity \(pace.capacity) min. \(pace.forecast). \(pace.subjectSummary.joined(separator:", ")).
+        No recent syllabus check (four or more days) \(pace.neglected).
+        Reserved dates \(reserve). 2027-02-24 is light recall only.
+        Active unit \(prior). Recent oral evidence \(oral).
+        Syllabus with prerequisites and independent pass counts
+        \(graph.joined(separator:"\n"))
+        """
+        if !choosing { return context }
+        let schedule = DailyPlan(self,now:now)
+        let recent = (learning?.skills ?? [:]).values.compactMap { skill -> String? in
+            guard let a = skill.history.last, a.lesson == l.id else { return nil }
+            return "\(UECPace.dateString(a.date)) \(skill.name) \(a.method) \(a.result) \(a.seconds)s incl pauses, confidence \(a.confidence), delayed \(a.delayed). \(a.evidence.prefix(140))"
+        }.sorted(by:>).prefix(18)
+        return """
+        \(context)
+        Goal \(l.goal). Tone \(prefs.personality).
+        Recent evidence, due skills and exam feedback. Generic estimates are secondary to the UEC forecast above.
+        \(teachingContext(.daily,plan:schedule,targets:[]))
+        Recent checks \(Array(recent))
+        Previously attempted references (no automatic credit) \(progress.checked.map{plan.rows[$0].title})
+        Previous task \(progress.directive?.task ?? "see history")
+        \(l.coachHistory)
+        Study material excerpts \(c.syllabus.prefix(18000))
+        """
+    }
+
+    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date()) throws {
+        var l = lessons[active]
+        guard let c = l.course, let u = c.uec, !u.diagnostic, !c.quiet, u.oral == nil,
+              c.exams.last.map({$0.percent == nil}) != true, l.thoughts.isEmpty, !l.hasPhotoDraft else {
+            throw Failure("Finish the current task before asking Coach for another lesson.")
+        }
+        guard d.valid, let unit = d.topic else { throw Failure("Coach returned an incomplete lesson. Please retry.") }
+        l.course?.uec?.directive = d
+        l.phase = .teach
+        l.focus = unit.title
+        l.plan = []
+        l.assisted = false
+        l.confidence = "Unrated"
+        l.exercise = Exercise(targets:[],start:now,review:false,method:"Coach · "+unit.id)
+        l.pages.append(SheetData())
+        l.page = l.pages.count-1
+        l.entries.append(Entry(coach:false,text:"Coach, choose next"))
+        l.entries.append(Entry(coach:true,text:d.task))
+        lessons[active] = l
+    }
+}

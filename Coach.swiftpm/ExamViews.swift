@@ -116,12 +116,17 @@ struct ExamRoom:View {
                 Text("Q\(exam.index+1) / \(exam.questions.count)").bold()
                 Text("· \(question.marks) marks")
                 Spacer()
+                StudyTimerButton(s:s)
                 if exam.source != nil { Button("Original") { showPaper = true } }
                 Text(String(format:"%02d:%02d",exam.left(now)/60,exam.left(now)%60)).monospacedDigit().bold()
                 Button("Switch") { pad.onEdit = nil; s.flush(); dismiss() }
                 Button("Submit") { confirm = true }.buttonStyle(.borderedProminent)
             }
-            ScrollView { if let data = question.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }; Text(question.question).frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled) }.frame(maxHeight:170)
+            TimerStrip(s:s,question:exam.index+1)
+            ScrollView {
+                CoachText(question.question).frame(maxWidth:.infinity,alignment:.leading)
+                if let data = question.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }
+            }.frame(maxHeight:170)
             ZStack {
                 Paper(style:"Dots")
                 Blackboard(pad:pad,pencilOnly:s.book.prefs.pencilOnly)
@@ -130,6 +135,11 @@ struct ExamRoom:View {
                 Button("Pen") { pad.tool = .pen }
                 Button("Erase") { pad.tool = .erase }
                 Button("Undo") { pad.view.undoManager?.undo() }
+                let questionID = question.id
+                PhotoButton(photos:Binding(get:{ question.photos },set:{ pages in
+                    guard exam.submitted == nil, exam.left(Date()) > 0, question.id == questionID else { return }
+                    s.course.exams[slot].questions[exam.index].photos = pages
+                }),exam:true,hasLegacy:question.photo != nil).id(questionID)
                 TextField("Typed answer",text:Binding(get:{question.answer.typed},set:{ value in
                     if exam.left(Date()) > 0 { s.course.exams[slot].questions[exam.index].answer.typed = value }
                 }),axis:.vertical).lineLimit(1...4).textFieldStyle(.roundedBorder)
@@ -138,7 +148,7 @@ struct ExamRoom:View {
                 HStack {
                     ForEach(exam.questions.indices,id:\.self) { i in
                         let a = exam.questions[i].answer
-                        Button("\(i+1)" + (a.typed.isEmpty && a.ink.isEmpty ? "" : " •")) { move(i) }
+                        Button("\(i+1)" + (a.typed.isEmpty && a.ink.isEmpty && !exam.questions[i].hasPhotos ? "" : " •")) { move(i) }
                             .buttonStyle(.bordered).tint(i == exam.index ? Color.mint : Color.gray)
                     }
                 }
@@ -207,14 +217,15 @@ struct ExamReport:View {
             }
             ForEach(exam.questions) { q in
                 DisclosureGroup("\(q.score ?? 0)/\(q.marks) · \(q.seconds) s · \(q.category ?? "")") {
-                    Text(q.question)
+                    CoachText(q.question)
                     if let data = q.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }
+                    AttachedPhotos(q.photos)
                     if !q.answer.typed.isEmpty { Text(q.answer.typed).italic() }
                     if let ink = try? PKDrawing(data:q.answer.ink),!ink.strokes.isEmpty {
                         Image(uiImage:ink.image(from:ink.bounds,scale:1)).resizable().scaledToFit().background(slate)
                     }
-                    Text(q.feedback ?? "").foregroundStyle(.mint)
-                    Text(q.rubric)
+                    CoachText(q.feedback ?? "").foregroundStyle(.mint)
+                    CoachText(q.rubric)
                 }
             }
         }.navigationTitle(exam.title)

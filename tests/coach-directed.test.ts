@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {initial,DAY} from "../src/core/android-study/engine.ts";
+import {launch,program,reveal} from "../src/core/android-study/uec.ts";
+import {applyReply,prepare,requestSchema} from "../src/core/android-study/coach.ts";
+import {pace,recordUnits,sealed} from "../src/core/android-study/adaptive.ts";
+import {receive,transfer} from "../src/server/study-transfer.ts";
+const now=Date.parse("2026-12-16T00:00:00+09:00");
+const advance=requestSchema.parse({action:"Continue"});
+const check=requestSchema.parse({action:"Check my work",answer:"Both sides share the same positive factor."});
+const hint=requestSchema.parse({action:"Hint"});
+const response={directive:{unit:"M16",minutes:13,reason:"The slope is clear. Test the limiting argument.",task:"曲線 y=x² 上の点 (2,4) における接線の傾きを定義から求めてください。"}};
+const evidence={unit:"M16",result:"independent",evidence:"Distinguished the limit from the undefined quotient."};
+const observed={message:"Explain the domain restriction.",unitChecks:[evidence]};
+const wire=(x:unknown)=>JSON.parse(JSON.stringify(x));
+function fixture(){
+ const db=initial();
+ launch(db,undefined,now,"exam");
+ const c=db.courses[db.active]!,u=c.uec!;
+ assert.throws(()=>prepare(db,advance,now));
+ applyReply(db,check,[],JSON.stringify({message:"Probe further",unitChecks:[{...evidence,unit:"M3",result:"assisted"}]}),now,now);
+ return {db,c,u};
+}
+test("Coach can jump to calculus, diagnose a prerequisite and switch subjects without consuming calendar rows",()=>{
+ const {db,c,u}=fixture();
+ const input=prepare(db,advance,now);
+ assert.deepEqual(input.ids,[]);
+ assert.match(input.system,/Active mode: CHOOSE/);
+ assert.doesNotMatch(input.system,/Next milestones/);
+ const snapshot=JSON.parse(input.text).planning;
+ assert.equal(snapshot.syllabus.length,79);
+ assert.equal(snapshot.progress.M3.result,"assisted");
+ assert.equal(JSON.parse(input.text).course.days,71);
+ assert(!input.text.includes(program.rows[65]!.question));
+ for(const unit of ["M16","M3","P2","I5","J3"]){
+  const directive={...response.directive,unit,task:"Fresh task "+unit};
+  applyReply(db,advance,[],JSON.stringify({directive,unitChecks:[evidence]}),now,now);
+  assert.equal(c.history.at(-1)?.text,directive.task);
+  assert.deepEqual(u.directive,directive);
+  assert.deepEqual(u.checked,[0]);
+  assert.equal(u.coverage?.M16,undefined);
+  assert.throws(()=>reveal(c));
+  assert.match(prepare(db,check,now).system,/Active mode: CHECK/);
+  assert.equal(JSON.parse(prepare(db,hint,now).text).currentTask,directive.task);
+ }
+ launch(db,0,now,"");
+ assert.equal(u.directive,undefined);
+});
+test("Invalid Coach choices leave the previous assignment intact",()=>{
+ const {db,c}=fixture();
+ applyReply(db,advance,[],JSON.stringify(response),now,now);
+ for(const patch of [{unit:"X1"},{task:" "},{minutes:61},{reason:""},{minutes:0}]){
+  const first=structuredClone(db);
+  assert.throws(()=>applyReply(db,advance,[],JSON.stringify({directive:{...response.directive,...patch}}),now,now));
+  assert.deepEqual(db,first);
+ }
+ c.quiet=true;
+ assert.throws(()=>prepare(db,advance,now));
+});
+test("Only checked work counts. Help caps credit, passes require delay, and a later gap reopens a unit",()=>{
+ const {db,c,u}=fixture();
+ applyReply(db,advance,[],JSON.stringify(response),now,now);
+ applyReply(db,hint,[],JSON.stringify({message:"Try a secant."}),now,now);
+ applyReply(db,check,[],JSON.stringify(observed),now,now);
+ assert.equal(u.coverage?.M16?.result,"assisted");
+ assert.deepEqual(u.checked,[0]);
+ applyReply(db,check,[],JSON.stringify(observed),now+6000,now+6000);
+ assert.equal(u.coverage?.M16?.passes,1);
+ recordUnits(u,[evidence,evidence],false,now+18000);
+ assert.equal(u.coverage?.M16?.passes,1);
+ recordUnits(u,[evidence],false,now+DAY+18000);
+ assert.equal(u.coverage?.M16?.passes,2);
+ recordUnits(u,[{...evidence,result:"miss"},evidence,{...evidence,unit:"M111"}],false,now+2*DAY);
+ recordUnits(u,[evidence],false,now);
+ assert.equal(u.coverage?.M16?.passes,0);
+ assert.equal(u.coverage?.M111,undefined);
+ assert.equal(c.quiet,false);
+});
+test("Tokyo clock reserves six papers and taper, counts work, adjusts forecast, protects sealed math and science",()=>{
+ const {db,c,u}=fixture();
+ delete u.coverage;
+ const p=pace(db,now);
+ assert.equal(p.capacity,2688);
+ assert.equal(p.remaining,2950);
+ assert.equal(p.extra,6);
+ assert.equal(p.days,71);
+ assert.deepEqual(p.neglected,[]);
+ recordUnits(u,[evidence],false,now+4*DAY);
+ assert.deepEqual(pace(db,now+4*DAY).neglected,["Physics","Informatics","Japanese"]);
+ db.work.push({at:now,seconds:1800,review:false});
+ assert.equal(pace(db,now).capacity,2667);
+ c.weekday=90;c.weekend=120;
+ assert.equal(pace(db,now).extra,0);
+ const release=Date.parse("2027-02-19T00:00:00+09:00");
+ assert.throws(()=>launch(db,65,release-1,""));
+ assert.equal(sealed(65,release),false);
+ assert.equal(sealed(66,release),true);
+ launch(db,65,release,"");
+ assert.equal(u.index,65);
+ assert.equal(pace(db,Date.parse("2027-02-25T00:00:00+09:00")).capacity,0);
+});
+test("Cross-device directive and evidence round trip, validation, ink and unsent drafts",()=>{
+ const {db}=fixture();
+ const packet=wire(transfer(db));
+ const before=packet.book.lessons[1];
+ before.pages[0].ink="AQID";before.thoughts="Unsent step";
+ const mobile=receive(initial(),packet);
+ applyReply(mobile,advance,[],JSON.stringify(response),now,now);
+ applyReply(mobile,check,[],JSON.stringify(observed),now,now);
+ const next=wire(transfer(mobile));
+ const after=next.book.lessons[1];
+ assert.equal(after.pages[0].ink,"AQID");
+ assert.equal(after.pages[1].typed,"Unsent step");
+ assert.equal(after.pages[after.page].ink,"");
+ assert.equal(after.phase,"Learn");
+ const restored=receive(initial(),next);
+ const u=restored.courses[1]!.uec!;
+ assert.deepEqual(u.directive,response.directive);
+ assert.equal(u.coverage?.M16?.at,now);
+ after.course.uec.coverage.M16.passes=-1;
+ assert.throws(()=>receive(initial(),next));
+});
