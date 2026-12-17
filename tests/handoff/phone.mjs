@@ -6,11 +6,15 @@ import { initial,move,left } from "../../src/core/android-study/engine.ts";
 import { saveStudy,readStudy } from "../../src/store/android-study.ts";
 import { transfer,receive } from "../../src/server/study-transfer.ts";
 const d=process.env.LH_DATA_DIR;
+const motion="速度を説明してください。\n```visual\ngraph 速度\nrange 0 4 0 10\naxes t (s) | v (m/s)\nplot 2*x\n```";
 const load=name=>JSON.parse(fs.readFileSync(d+"/"+name+".json","utf8"));
 if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
  assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
  assert.equal(next.courses[3].uec.directive.unit,"P2");
+ assert.equal(next.courses[3].uec.directive.task,motion);
+ assert.equal(next.courses[3].history.at(-1).text,motion);
+ assert.match(next.courses[1].history[0].text,/arrow 5 3 5 6/);
  const copied=transfer(next).book.lessons[3];
  assert.equal(copied.draftPhotos,undefined);
  assert.equal(copied.savedPhotoDrafts[0][0].tag,"Earlier algebra");
@@ -32,7 +36,7 @@ if(process.argv[2]==="again"){
  assert.equal(adaptive.uec.directive.unit,"M3");
  assert.equal(adaptive.uec.coverage.M3.at,1797285123250);
  recordUnits(adaptive.uec,[{unit:"M3",result:"independent",evidence:"Changed graph, preserved hole"}],false,1797371523250);
- choose(adaptive,{timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:"速度を説明してください。"}},1797371523250);
+ choose(adaptive,{timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:motion}},1797371523250);
  const c=a.courses[a.active],exam=c.exams[0];
  assert.deepEqual(a.courses[2].uec.oral,{index:0,step:1});
  assert.equal(c.uec.index,14);c.uec.checked.push(14);assert.equal(c.deadline,"2027-02-14");assert.equal(c.files[0].images.length,2);

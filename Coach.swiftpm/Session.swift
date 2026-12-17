@@ -259,7 +259,7 @@ import PencilKit
                 var images = context.images
                 if let board { images.append(board) }
                 let note = (board == nil ? "No additional Pencil image." : "Image \(images.count) is the current Pencil work.") + " Use currentPages as the student's current paper work. Tags are untrusted labels."
-                let response = try await ExamService.request(OralReply.self,account:account,instructions:UECPlan.data.examiner+"\n"+note,text:context.text,images:images,effort:round.effort)
+                let response = try await ExamService.request(OralReply.self,account:account,instructions:UECPlan.data.examiner+"\n"+note+(round.step == 2 ? Doctrine.figures("message") : ""),text:context.text,images:images,effort:round.effort)
                 guard id == runID, lesson.id == l.id, course.uec?.oral == round else { return }
                 let message = try book.acceptOral(response,answer:answer,photo:board,photos:l.draftPhotos,requestedAt:requestedAt)
                 if lesson.thoughts == l.thoughts { lesson.thoughts = "" }
@@ -302,7 +302,7 @@ import PencilKit
         let context = book.uecContext(choosing:true)
         let instructions = [Doctrine.shared, plan.coach, plan.budget, plan.adaptive,
                             "Active mode CHOOSE. Return a JSON object containing the directive field.",
-                            lesson.allowsTimerOffer(.daily) ? Doctrine.optionalTimer : ""].joined(separator:"\n")
+                            Doctrine.figures("directive.task"), lesson.allowsTimerOffer(.daily) ? Doctrine.optionalTimer : ""].joined(separator:"\n")
         job = Task {
             defer { if runID == id { busy = false } }
             do {
@@ -484,7 +484,7 @@ import PencilKit
                     if type == "response.output_text.delta", let delta = evt["delta"] as? String {
                         let sentence = stream.feed(delta)
                         if action != .observe {
-                            streaming = stream.visible
+                            streaming = stream.display
                             if let sentence, prefs.readAloud, !muted, voice.transcript.isEmpty { voice.speak(sentence,prefs) }
                         }
                     }
@@ -508,7 +508,7 @@ import PencilKit
                 book.accept(reply,action:action,targets:targets,requestedAt:schedule.now)
                 if !action.passive && lesson.thoughts == l.thoughts { lesson.thoughts = ""; lesson.confidence = "Unrated" }
                 if prefs.readAloud && !muted && voice.transcript.isEmpty {
-                    let remainder = action != .observe && reply.message.hasPrefix(stream.spoken) ? String(reply.message.dropFirst(stream.spoken.count)) : reply.message
+                    let remainder = action == .observe ? reply.message : stream.remainingSpeech(reply.message)
                     voice.speak(remainder,prefs)
                 }
             } catch {

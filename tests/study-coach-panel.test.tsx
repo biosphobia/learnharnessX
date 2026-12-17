@@ -43,3 +43,42 @@ test("Compact numbered coaching replies and ordinary Markdown preserve their con
 	assert.equal(code.querySelector("img"),null);
 	assert.equal(render("Consider (1, 1) and (3, 2) on this line.").querySelector("ol"),null);
 });
+
+const graph = [
+	"```visual","graph A slope","range -1 4 -2 10","plot x^2 | y = x²","plot 4*x-4 | Tangent","point 2 4 | P","```",
+].join("\n");
+const arrows = [
+	"``` visual","diagram Forces","range 0 10 0 7","arrow 5 3 5 6 | N","arrow 5 3 5 1 | mg","```",
+].join("\n");
+
+test("Coach places labeled local SVGs between explanation steps and keeps equations", () => {
+	const d = render(["**Predict** the slope.", graph, "Look at $x=2$.", arrows, "Now justify it."].join("\r\n\r\n"));
+	const cards = [...d.querySelectorAll("button.figure-card")];
+	assert.deepEqual(cards.map(c => c.getAttribute("aria-label")),["Enlarge A slope","Enlarge Forces"]);
+	assert.equal(cards[0]?.getAttribute("type"), "button");
+	assert.ok(cards[0]?.querySelector("svg[role=img] path"));
+	assert.ok(cards[0]?.querySelector("svg[role=img] circle"));
+	assert.ok(cards[1]?.querySelector("svg[role=img]")?.getAttribute("aria-label"));
+	assert.equal(d.querySelector("strong")?.textContent, "Predict");
+	assert.equal(d.querySelector(".katex")?.getAttribute("data-tex"), "x=2");
+	assert.match(d.querySelector(".coach-copy")!.textContent!, /Predict.*A slope.*Tangent.*Look at.*Forces.*Now justify it./s);
+	assert.doesNotMatch(d.querySelector(".coach-copy")!.textContent!, /plot x|arrow 5|range -1/);
+	assert.equal(d.querySelector("img, iframe, script, canvas"), null);
+});
+
+test("Visual parsing bounds work, preserves ordinary code, and degrades safely", () => {
+	const nested = render("````text\n" + graph + "\n````\n" + arrows);
+	assert.equal(nested.querySelectorAll(".figure-card").length, 1);
+	assert.equal(nested.querySelector(".figure-card")?.getAttribute("aria-label"), "Enlarge Forces");
+	const d = render([graph, arrows, graph, arrows, "Explain why."].join("\n"));
+	assert.equal(d.querySelectorAll(".figure-card").length, 3);
+	assert.match(d.querySelector(".coach-copy")!.textContent!, /first three figures.*Explain why/s);
+	for (const invalid of ["```visual\ngraph x\nplot alert(1)\n```","\t```visual\n" + graph.slice(10).padStart(2500),"```visual\nplot unfinished"]) {
+		const doc = render("Keep this sentence.\n" + invalid);
+		assert.match(doc.querySelector(".coach-copy")!.textContent!, /Keep this sentence.*Figure unavailable/s);
+		assert.doesNotMatch(doc.querySelector(".coach-copy")!.textContent!, /plot|visual|alert/);
+		assert.equal(doc.querySelector(".figure-card, script, iframe"), null);
+	}
+	const escaped = render(arrows.replace("Forces", "<img src=x onerror=alert(1)>").replace("| mg","| <script>"));
+	assert.equal(escaped.querySelector("script, img, iframe"), null);
+});

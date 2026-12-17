@@ -277,7 +277,7 @@ export default function AndroidStudy() {
 							<small>
 								{new Date(a.at).toLocaleDateString()} · {a.result} · {a.confidence} confidence
 							</small>
-							<p>{a.evidence}</p>
+							<CoachPanel text={a.evidence}/>
 							<p>{a.error}</p>
 							<small>{a.dimensions.join(" · ")}</small>
 						</section>
@@ -290,7 +290,7 @@ export default function AndroidStudy() {
 
 			<main>
 				<header className="head">
-					<DeskTitle version="0.9.9"/>
+					<DeskTitle version="0.9.10"/>
                     <button aria-expanded={sync} onClick={()=>setSync(!sync)}><ArrowDownUp size={16}/>Sync</button>
                     {!running&&<button aria-label="Settings" className="settings-btn" onClick={()=>settings.open("keys")}><Settings size={20}/></button>}
                 </header>

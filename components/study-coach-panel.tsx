@@ -1,6 +1,7 @@
 "use client";
 
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
+import { CoachFigure } from "./coach-figure";
 import { HostMarkdown } from "./host-markdown";
 
 // Display only. Keep the original prompt intact for grading, speech and transfers.
@@ -39,6 +40,44 @@ function paragraphs(body: string) {
 		const items = matches.map((m,i) => line.slice(m.index,matches[i+1]?.index).trim());
 		return [intro,...items].filter(Boolean).join("\n\n");
 	}).join("\n");
+}
+
+// Split before Markdown so instructions never appear as code or trigger a
+// remote embed. Respect ordinary fenced examples, including longer fences.
+function explanation(body: string) {
+	if (!/^[ \t]*```[ \t]*visual[ \t]*$/im.test(body))
+		return <HostMarkdown text={paragraphs(body)} />;
+	const lines = body.split("\n");
+	const result: ReactNode[] = [];
+	let from = 0, figures = 0, fence = "";
+	function prose(until: number) {
+		const text = lines.slice(from, until).join("\n");
+		if (text.trim()) result.push(<HostMarkdown key={"p" + from} text={paragraphs(text)} />);
+	}
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!.trim();
+		if (fence) {
+			if (line.startsWith(fence) && /^[`]+$|^~+$/.test(line)) fence = "";
+			continue;
+		}
+		if (!/^```[ \t]*visual$/i.test(line)) {
+			fence = /^[`]{3,}|^~{3,}/.exec(line)?.[0] ?? "";
+			continue;
+		}
+		prose(i);
+		const start = ++i;
+		while (i < lines.length && lines[i]!.trim() !== "```") i++;
+		figures++;
+		if (figures <= 3) {
+			const raw = i < lines.length ? lines.slice(start, i).join("\n") : "";
+			result.push(<CoachFigure key={"v" + start} body={raw.length <= 2400 ? raw : ""} />);
+		} else if (figures === 4) {
+			result.push(<p key="limit" className="subtle">Only the first three figures are shown.</p>);
+		}
+		from = i + 1;
+	}
+	prose(lines.length);
+	return result;
 }
 
 const style = `
@@ -90,7 +129,7 @@ export const CoachPanel = memo(function CoachPanel({text}:{text:string}) {
 					</div>
 				))}
 				{diagnostic.notes && <div className="coach-notes"><HostMarkdown text={diagnostic.notes} /></div>}
-			</> : <HostMarkdown text={paragraphs(body)} />}
+			</> : explanation(body)}
 		</div>
 	);
 });

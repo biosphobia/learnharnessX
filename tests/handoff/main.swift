@@ -87,7 +87,7 @@ if CommandLine.arguments[2] == "send" {
     l.phase = .practice
     l.confidence = "Confident"
     l.pages[0].ink = Data([0,1,255])
-    l.entries = [Entry(coach:true,text:"Resolve the forces")]
+    l.entries = [Entry(coach:true,text:"Resolve the forces\n```visual\ndiagram Forces\narrow 5 3 5 6 | N\n```")]
     l.ideas = [Idea(claim:"Impulse",because:"Force over time",evidence:"Integrated force")]
     l.exercise = Exercise(targets:["impulse"],start:Date(timeIntervalSince1970:1797285000),review:true,method:"transfer")
     l.assisted = true
@@ -150,6 +150,8 @@ if CommandLine.arguments[2] == "send" {
     precondition(adaptive.entries.last?.atMs == 1797371523250 && adaptive.entries.last?.origin == "coach")
     precondition(adaptive.entries.last?.studyTopics?.first == adaptive.course?.uec?.directive?.topic?.title)
     precondition(b.lessons[1].course?.timer?.active?.targetMinutes == 8)
+    precondition(adaptive.entries.last?.text.contains("plot 2*x") == true)
+    precondition(adaptive.entries.last?.text == adaptive.course!.uec!.directive?.task)
     precondition(adaptive.course!.uec!.directive?.unit == "P2")
     precondition(adaptive.course!.uec!.coverage["M3"]?.passes == 2)
     precondition(adaptive.course!.uec!.coverage["M3"]?.at == 1797371523250)

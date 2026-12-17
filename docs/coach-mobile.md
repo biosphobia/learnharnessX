@@ -16,7 +16,7 @@ Android adapts to the bundled model capabilities. The Android 6.3 Astra entry us
 
 ## UEC 私費外国人留学生選抜 · 25 February 2027
 
-Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.9 and iPad 0.15 together.
+Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.10 and iPad 0.16 together.
 
 The working target is 390/500 (78%), with 380 as the minimum. Earlier default UEC goals update on load. Custom goal labels and custom percentages are retained. Old English mock submissions stay in history and the two Japanese mocks need separate attempts.
 
@@ -91,8 +91,8 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 
 ## First session
 
-- On iPad, unzip Coach-iPad-0.15-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
-- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.9. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
+- On iPad, unzip Coach-iPad-0.16-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
+- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.10. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
 
 ## Switch devices
@@ -133,6 +133,19 @@ Open **Progress** on Android or **Study → Progress and daily log** on iPad. Se
 - The notebook stores dates and activity labels alongside new study messages. **Coach replies** counts generated study messages. Built-in lesson prompts, navigation actions, silent observations, system notices and separate tool calls do not earn replies. Opening a prompt alone does not extend a streak. Earlier undated messages remain in history with a separate count. Existing dated checks, study blocks, mock submissions and stopwatch records contribute immediately.
 - Reports are computed from notebook data on the device. There is no separate analytics account. Use the full notebook handoff, including a backup before upgrading, to move the records. Older apps can discard newer fields when saving.
 
+## Graphs and diagrams
+
+Coach can add a figure in the same reply as an explanation. You can also ask directly in ordinary practice. Tap a figure to expand it. Zoom and pan to check the details, then choose **Fit** to reset. Reopen a saved figure offline in the original exchange. On iPad, speech skips drawing instructions. Both apps carry the compact description in the notebook even if plugins are excluded.
+
+- For a first derivative, ask “Plot y = x² and its tangent at x = 2. Mark the contact point. Let me predict the rise for one step along the line.”
+- For mechanics, ask “Draw the forces acting on a book at rest. Which way would the acceleration point if I increased the upward force?”
+- For integration, ask “Draw the velocity graph for v = 2t. Shade the first three seconds. Ask me what the area measures and why.”
+- For informatics, ask “Trace a loop with boxes and arrows. Leave the last value for me to predict.”
+
+An inline figure uses the current Coach response. Rendering, zooming and reopening require no separate model call. Coach can still suggest an interactive plugin when a movable model or simulation would help. In independent tasks, Coach is instructed to show only information given in the question. Early oral follow-ups and automatic board observations do not request drawings.
+
+The local renderer accepts short, labelled data blocks for functions of x, paths, points, arrows, shapes and shading to the horizontal axis. It draws up to three figures per reply with up to four curves per figure. Graph axes can use different scales. Diagrams preserve equal units. Review exact values, domains and units independently. Sampling can miss tiny gaps or rapid oscillations. If a figure cannot be drawn, the surrounding explanation remains available. Ask for a simpler drawing and a shorter range.
+
 ## Interactive study plugins
 
 Use Plugins to search or open Vector studio offline. Build or edit by prompt with the selected ChatGPT model. Typing `/plugin` followed by a request in the answer box and tapping Ask also requests a build. Exact titles or prompts reuse a saved tool. A suggestion only stages a request for review. Disable suggestions under Plugins. During independent work or a pending exam, finish the check first.
@@ -146,6 +159,7 @@ Use the tools in docs/android.md. A standalone release requires the standalone s
 ```sh
 npm ci
 npm run plugins:setup
+node scripts/android/coach-figures.mjs
 npm run build
 node scripts/build-server.mjs
 node scripts/android/prepare-node-runtime.mjs arm64-v8a
@@ -153,14 +167,16 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.9 APK reuses the 0.9.8 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.8-arm64.apk unsigned.apk` with the exact 0.9.8 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.9-arm64.apk aligned.apk`. Keep private signing material outside the repository. The regular Gradle build alone uses the original project version. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.10 APK reuses the 0.9.9 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.9-arm64.apk unsigned.apk` with the exact 0.9.9 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.10-arm64.apk aligned.apk`. Keep private signing material outside the repository. The regular Gradle build alone uses the original project version. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
+
+The figure layout and math parser in src/core/android-study are shared between platforms. Run `node scripts/android/coach-figures.mjs` after editing those modules or the drawing prompt in Coach.swiftpm/Study.swift. This refreshes the bundled iPad renderer and Android instructions. Use the same command with `--check` to verify both generated files.
 
 ## Regression tests
 
 ```sh
-node --import tsx --test tests/android-account.test.cjs tests/{coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
+node --import tsx --test tests/android-account.test.cjs tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
 bash tests/handoff/run.sh
 python3 curriculum/test_syllabus.py
 ```

@@ -1,3 +1,4 @@
+import { figureRules } from "./figure-rules.ts";
 import {pageRefs,imageRules} from "./photos.ts";
 import {timerContext,timingRules} from "./stopwatch.ts";
 import { z } from "zod";
@@ -46,7 +47,7 @@ export function oralInput(c:Course,r:RequestData,now=Date.now()) {
  const review=!!c.exercise?.review;
  const text=JSON.stringify({step,subject:t.subject,question:review?t.question+"\n再挑戦 · "+t.retry:t.question,
   review,why:t.why,change:t.change,key:t.key,recent,answer:r.answer,image:r.photo?images.push(r.photo):undefined,pages:pageRefs(r.photos,images),stopwatch:timerContext(c,now)});
- return {text,images,ids:[] as string[],system:program.examiner+imageRules+(c.timer?timingRules:"")};
+ return {text,images,ids:[] as string[],system:program.examiner+imageRules+(step===2?figureRules("message"):"")+(c.timer?timingRules:"")};
 }
 
 const feedback=z.object({message:z.string().trim().max(12000),scores:z.array(z.number().int().min(0).max(2)).length(5).optional()});

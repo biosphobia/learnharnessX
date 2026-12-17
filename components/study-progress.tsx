@@ -61,7 +61,7 @@ function DayLog({ d }: { d: StudyDay }) {
 			<details key={i}>
 				<summary>{a.name}<span>{outcomes[a.result]}{a.delayed ? " · Delayed" : ""}</span></summary>
 				<div className="progress-sub">{a.method} · {a.dimensions.join(" · ")}</div>
-				<p>{a.evidence}</p>
+				{a.evidence.includes("```") ? <CoachPanel text={a.evidence}/> : <p>{a.evidence}</p>}
 				{a.error && <p><strong>Gap</strong> · {a.error}</p>}
 				{a.repair && <p><strong>Try next</strong> · {a.repair}</p>}
 			</details>

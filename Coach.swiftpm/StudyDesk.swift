@@ -172,7 +172,7 @@ struct SkillDetail:View {
                 ForEach(c.history.reversed()) { attempt in
                     VStack(alignment:.leading,spacing:5) {
                         Text(attempt.result.capitalized+" · "+attempt.date.formatted()).font(.subheadline.bold())
-                        Text(attempt.evidence)
+                        CoachText(attempt.evidence)
                         if let mistake = attempt.mistake { Text(mistake).foregroundStyle(.orange) }
                         if let repair = attempt.repair { Text(repair).foregroundStyle(.mint) }
                         Text("\(attempt.method) · \(attempt.seconds) s · \(attempt.confidence)").font(.caption)

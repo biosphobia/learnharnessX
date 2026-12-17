@@ -268,7 +268,7 @@ private struct ProgressDay: View {
             LabeledContent(review ? "Review" : "Recorded work", value: StudyProgress.duration(seconds))
         case let .check(topic, a):
             DisclosureGroup {
-                Text(a.evidence)
+                CoachText(a.evidence)
                 if let mistake = a.mistake, !mistake.isEmpty { Text("Gap · " + mistake) }
                 if let repair = a.repair, !repair.isEmpty { Text("Try next · " + repair).bold() }
                 Text(a.method + " · " + a.confidence).font(.caption)

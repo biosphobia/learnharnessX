@@ -25,6 +25,20 @@ import Foundation
             precondition(CoachBlock.runs(line) == [.plain(line)])
         }
         precondition(CoachBlock.parse("仮定 🌊 1) x² 2) 条件").last?.text == "条件")
-        print("Coach text · old and new assessment, mixed Japanese, Unicode math, code and headings passed")
+        let plot = "```visual\nplot x^2\n1) literal instruction\n```"
+        let mixed = CoachBlock.parse("Before.\n" + plot + "\n2) After.")
+        precondition(mixed.map(\.style) == [.paragraph,.visual,.numbered(2)])
+        precondition(mixed[1].text == "plot x^2\n1) literal instruction")
+        precondition(CoachBlock.parse("  ``` VISUAL\r\n暗算\r\n ```  ").first == .init(style:.visual,text:"暗算"))
+        for partial in 0..<plot.count {
+            precondition(CoachBlock.parse(String(plot.prefix(partial))).allSatisfy { $0.style == .visual && $0.text.isEmpty })
+        }
+        let long = "```visual\n" + String(repeating:"🌊",count:1201) + "\n```"
+        precondition(CoachBlock.parse(long) == [CoachBlock(style:.visual,text:"")])
+        let many = CoachBlock.parse(Array(repeating:plot,count:6).joined(separator:"\n") + "\nDone.")
+        precondition(many.map(\.style) == [.visual,.visual,.visual,.quote,.paragraph])
+        precondition(many.last?.text == "Done.")
+        precondition(CoachBlock.parse("```js\n```visual\nData\n```").first?.style == .code)
+        print("Coach text · assessment, Japanese, math, code, headings, figures, streaming, limits passed")
     }
 }

@@ -26,7 +26,8 @@ import AVFoundation
         AVSpeechSynthesisVoice.speechVoices().sorted { $0.quality.rawValue > $1.quality.rawValue }
     }
     override init() { super.init(); synth.delegate = self }
-    func speak(_ text:String,_ prefs:Preferences,japanese:Bool = false) {
+    func speak(_ message:String,_ prefs:Preferences,japanese:Bool = false) {
+        let text = MessageStream.speechText(message).trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty, text != "SILENT" else { return }
         if listening && !headset { endCapture() }
         let audio = AVAudioSession.sharedInstance()

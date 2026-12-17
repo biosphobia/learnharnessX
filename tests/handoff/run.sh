@@ -7,6 +7,8 @@ swiftc -parse-as-library Coach.swiftpm/StudyTimer.swift tests/handoff/timer.swif
 TZ=Asia/Tokyo "$D/timer"
 swiftc -parse-as-library Coach.swiftpm/CoachText.swift tests/handoff/formatting.swift -o "$D/formatting"
 "$D/formatting"
+swiftc -parse-as-library Coach.swiftpm/{Stream,CoachFigure,CoachFigureEngine}.swift tests/handoff/figure-voice.swift -o "$D/figures"
+"$D/figures"
 sources=(Coach.swiftpm/{Study,StudyTimer,Stream,Learning,Assessments,Exchange,Handoff,PluginCore,Starter,UEC,UECData}.swift)
 swiftc -parse-as-library "${sources[@]}" tests/handoff/offers.swift -o "$D/offers"
 "$D/offers"

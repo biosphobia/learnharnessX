@@ -1,3 +1,4 @@
+import { figureRules } from "./figure-rules.ts";
 import {pages,pageRefs,imageRules} from "./photos.ts";
 import {timerContext,timingRules,maySuggest,offerInstruction,suggestion} from "./stopwatch.ts";
 import {choose,routeContext,recordUnits,pace,units} from "./adaptive.ts";
@@ -197,7 +198,8 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 				? 'Return {"title":"...","items":[{"question":"self-contained question","rubric":"private solution and scoring criteria","marks":1}]}. Use reserved paper verbatim if provided, otherwise write an original representative timed exam. Fit time. No hints. Maximum 64 questions.'
 				: protocol +
 					' Return {"message":"plain text for learner","method":"...","topics":[],"checks":[]}. Begin with diagnosis. Map prerequisites and Begin must supply topics. Ask and Hint preserve current task. On a miss, elicit a correction and schedule a fresh transfer check. If time is tight prioritize high-weight blockers. Avoid giving methods away on retrieval. Use the same skill names across courses only for identical concepts.');
-	return { system:system+(mock||mark?"":guidance(c,choosing,checking))+(maySuggest(c,r.action)?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
+	const drawings = mock && r.paper ? "" : figureRules(choosing ? "directive.task" : mark ? "feedback" : mock ? "question" : "message");
+ return { system:system+drawings+(mock||mark?"":guidance(c,choosing,checking))+(maySuggest(c,r.action)?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
 }
 function readReply(raw: string) {
     return JSON.parse(

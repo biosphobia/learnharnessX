@@ -2,7 +2,7 @@ import Foundation
 
 // Render a view of the original answer. Keep notebook text, sync and model history unchanged.
 struct CoachBlock: Equatable {
-    enum Style: Equatable { case paragraph, heading, bullet, numbered(Int), code, quote }
+    enum Style: Equatable { case paragraph, heading, bullet, numbered(Int), code, visual, quote }
     let style: Style
     let text: String
     var number: Int? {
@@ -18,17 +18,35 @@ struct CoachBlock: Equatable {
     static func parse(_ message: String) -> [CoachBlock] {
         var result = [CoachBlock]()
         var code: [String]? = nil
-        for raw in message.components(separatedBy:"\n") {
+        var visual = false
+        var figures = 0
+        let normalized = message.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
+        for raw in normalized.components(separatedBy:"\n") {
             let line = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-            if line.hasPrefix("```") {
-                if let lines = code {
-                    result.append(CoachBlock(style:.code, text:lines.joined(separator:"\n")))
+            if code != nil {
+                if line == "```" {
+                    let body = (code ?? []).joined(separator:"\n")
+                    if !visual {
+                        result.append(CoachBlock(style:.code,text:body))
+                    } else if figures < 3 {
+                        // Incomplete figures never appear as source while the reply streams.
+                        result.append(CoachBlock(style:.visual,text:body.utf16.count <= 2400 ? body : ""))
+                        figures += 1
+                    } else if figures == 3 {
+                        result.append(CoachBlock(style:.quote,text:"Only the first three figures are shown."))
+                        figures += 1
+                    }
                     code = nil
-                } else { code = [] }
+                    visual = false
+                } else { code?.append(raw) }
                 continue
             }
-            if code != nil { code?.append(raw); continue }
-            if line.isEmpty { continue }
+            if line.hasPrefix("```") {
+                visual = line.dropFirst(3).trimmingCharacters(in:.whitespaces).lowercased() == "visual"
+                code = []
+                continue
+            }
+            if line.isEmpty || line == "`" || line == "``" { continue }
             let source = line as NSString
             let range = NSRange(location:0,length:source.length)
             if let prefix = heading.firstMatch(in:line,range:range) {
@@ -72,7 +90,13 @@ struct CoachBlock: Equatable {
                 result.append(CoachBlock(style:.numbered(numbers[i]),text:text))
             }
         }
-        if let lines = code { result.append(CoachBlock(style:.code,text:lines.joined(separator:"\n"))) }
+        if visual, figures < 3 {
+            // MessageStream holds incomplete fences back during generation.
+            // In saved messages an unfinished block needs a readable fallback.
+            result.append(CoachBlock(style:.visual,text:""))
+        } else if !visual, let lines = code, !lines.isEmpty {
+            result.append(CoachBlock(style:.code,text:lines.joined(separator:"\n")))
+        }
         return result
     }
 
@@ -136,6 +160,8 @@ struct CoachText: View {
                 Text("•").bold().foregroundStyle(DeskTheme.accent)
                 inline(block.text)
             }
+        case .visual:
+            CoachFigure(source:block.text)
         case .code:
             ScrollView(.horizontal) {
                 Text(verbatim:block.text).font(.system(.body,design:.monospaced))

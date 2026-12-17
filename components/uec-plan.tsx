@@ -1,4 +1,5 @@
 "use client";
+import {CoachPanel} from "./study-coach-panel";
 import {useState} from "react";
 import {pace,units,sealed,papers} from "../src/core/android-study/adaptive";
 import {attempted,oralDue} from "../src/core/android-study/oral";
@@ -50,8 +51,8 @@ export function UECCard({db,send,blocked,now,suggest}:{db:Ledger;suggest:boolean
    <>
     {challenge?<><h2>Coach’s lesson · {challenge.minutes} min</h2>
       <details><summary>Why this task?</summary>
-       <p><b>{units.get(challenge.unit)?.title}</b></p><p>{challenge.reason}</p>
-       {c.history.at(-1)?.text!==challenge.task&&<p>{challenge.task}</p>}
+       <p><b>{units.get(challenge.unit)?.title}</b></p><CoachPanel text={challenge.reason}/>
+       {c.history.at(-1)?.text!==challenge.task&&<CoachPanel text={challenge.task}/>}
       </details></>:i===0?<h2>Diagnosis complete</h2>:<h2>{row.title}</h2>}
     {paper!==undefined&&(challenge||i!==paper)&&<p>Reserved today · <button disabled={blocked||!canSwitch} onClick={()=>open(paper)}>{program.rows[paper]!.title}</button></p>}
     {canSwitch&&<button className="go" disabled={blocked} onClick={()=>send({op:"turn",action:"Continue",suggest},"Today")}>Coach, choose next</button>}
