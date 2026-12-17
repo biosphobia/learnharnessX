@@ -23,6 +23,7 @@ jobs:
       apk: ${{ steps.config.outputs.apk }}
       code: ${{ steps.config.outputs.code }}
     env:
+      COACH_CI: "true"
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -37,6 +38,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
       - name: Choose install channel and version
         id: config
         env:
@@ -72,11 +77,13 @@ jobs:
           node scripts/android/coach-figures.mjs --check
           node --import tsx --test --test-concurrency=3 tests/coach-ci.test.mjs tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,study-progress,study-session,timer-offers,mock-batches,practice-draft}.test.ts
           python3 curriculum/test_syllabus.py
-      - name: Package Coach and test the Android shell
+      - name: Build the embedded study server
         run: |
           npm run build
           node scripts/build-server.mjs
           node scripts/android/build-payload.mjs
+      - name: Build Coach and test the Android shell
+        run: |
           node scripts/android/coach-ci.mjs build "$COACH_MODE"
           python3 scripts/android/check-coach-payload.py android/app/build/coach/*.apk
           if [[ "$COACH_MODE" == preview ]]; then
