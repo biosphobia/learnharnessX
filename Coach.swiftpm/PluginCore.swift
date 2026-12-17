@@ -119,15 +119,25 @@ enum PluginRules {
     Use a dark #101c22 surface, mint #69efd1 highlights, high contrast, large labelled touch controls. Support a 320px wide scrolling pane and full screen. Include reset, an initial prediction question, a manipulable representation, and feedback revealing why. Prefer a concise working model to decorative content. Verify formulas, units, ranges and zero cases. For 3D use vanilla canvas projection, depth sorting, drag rotation and relevant edits. For dictionaries provide a curated searchable local glossary and disclose its bounds. No fake internet search. Keep code compact, under 12000 characters when possible. On edits preserve features unless asked to change them.
     """
     static func parse(_ raw:String,prompt:String) throws -> PluginVersion {
-        let trimmed = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        // A CRLF pair is one Swift Character. Normalize it before looking
+        // for the end of the single-line JSON description.
+        let trimmed = raw.replacingOccurrences(of:"\r\n",with:"\n")
+            .replacingOccurrences(of:"\r",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
         guard let newline = trimmed.firstIndex(of:"\n") else { throw Failure("Missing plugin source. The library was unchanged.") }
         struct Header:Decodable { let title,summary:String }
         let head = try JSONDecoder().decode(Header.self,from:Data(trimmed[..<newline].utf8))
-        let code = String(trimmed[trimmed.index(after:newline)...]).trimmingCharacters(in:.whitespacesAndNewlines)
-        guard (1...80).contains(head.title.count), (1...300).contains(head.summary.count),
+        var code = String(trimmed[trimmed.index(after:newline)...]).trimmingCharacters(in:.whitespacesAndNewlines)
+        let lines = code.components(separatedBy:"\n")
+        if lines.count > 2, ["```","```javascript","```js"].contains(lines[0].trimmingCharacters(in:.whitespaces).lowercased()),
+           lines.last == "```" {
+            code = lines.dropFirst().dropLast().joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        let title = head.title.trimmingCharacters(in:.whitespacesAndNewlines)
+        let summary = head.summary.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard (1...80).contains(title.utf16.count), (1...300).contains(summary.utf16.count), prompt.utf16.count <= 4000,
               code.contains("root"), code.utf8.count <= 96000, !code.contains("```"),
               !code.lowercased().contains("</script") else { throw Failure("Unsupported plugin output. The previous version was preserved.") }
-        return PluginVersion(title:head.title,summary:head.summary,code:code,prompt:prompt)
+        return PluginVersion(title:title,summary:summary,code:code,prompt:prompt)
     }
     static func updated(_ items:[StudyPlugin],target:UUID?,version:PluginVersion) throws -> [StudyPlugin] {
         var next = items

@@ -122,18 +122,18 @@ struct CoachText: View {
     @ViewBuilder private func row(_ block:CoachBlock) -> some View {
         switch block.style {
         case .heading:
-            inline(block.text).font(.headline).foregroundStyle(.mint).accessibilityAddTraits(.isHeader)
+            inline(block.text).font(.headline).foregroundStyle(DeskTheme.accent).accessibilityAddTraits(.isHeader)
         case .numbered(let number):
             HStack(alignment:.firstTextBaseline,spacing:12) {
                 Text("\(number)").font(.system(.subheadline,design:.rounded,weight:.bold)).monospacedDigit()
-                    .foregroundStyle(.mint).frame(minWidth:28,minHeight:28)
-                    .background(.mint.opacity(0.13),in:Circle())
+                    .foregroundStyle(DeskTheme.accent).frame(minWidth:32,minHeight:28)
+                    .background(DeskTheme.accent.opacity(0.13),in:RoundedRectangle(cornerRadius:8))
                 inline(block.text).frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(12).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+            }.padding(12).background(DeskTheme.raised,in:RoundedRectangle(cornerRadius:12))
             .accessibilityElement(children:.combine)
         case .bullet:
             HStack(alignment:.firstTextBaseline,spacing:10) {
-                Text("•").bold().foregroundStyle(.mint)
+                Text("•").bold().foregroundStyle(DeskTheme.accent)
                 inline(block.text)
             }
         case .code:
@@ -165,8 +165,9 @@ struct CoachText: View {
 struct CoachExcerpt:View {
     let value:String
     let diagnostic:Bool
+    var fullHeight = false
+    @Binding var index:Int
     let open:()->Void
-    @State private var index=0
 
     var body:some View {
         let all = CoachBlock.parse(value)
@@ -178,19 +179,23 @@ struct CoachExcerpt:View {
                 HStack {
                     Button("All 8 questions",action:open)
                     Spacer()
-                    Button { index = max(0,index-1) } label: { Image(systemName:"chevron.left").frame(width:42,height:40) }
+                    Button { index = max(0,index-1) } label: { Image(systemName:"chevron.left").deskIcon() }
                         .disabled(index == 0).accessibilityLabel("Previous question")
-                    Text("\(index+1) of 8").monospacedDigit().font(.subheadline.weight(.medium))
-                    Button { index = min(7,index+1) } label: { Image(systemName:"chevron.right").frame(width:42,height:40) }
+                    Text("Q\(index+1) of 8").monospacedDigit().font(.subheadline.weight(.medium))
+                    Button { index = min(7,index+1) } label: { Image(systemName:"chevron.right").deskIcon() }
                         .disabled(index == 7).accessibilityLabel("Next question")
                 }
                 Text("No notes · Explain one step for each answer. Write ? if unsure.").font(.footnote).foregroundStyle(.secondary)
             }
-            ViewThatFits(in:.vertical) {
-                CoachText(blocks:shown).fixedSize(horizontal:false,vertical:true)
-                ScrollView { CoachText(blocks:shown).padding(.trailing,6) }
-                    .scrollIndicators(.visible).id(index)
-            }.frame(maxHeight:166)
+            if fullHeight {
+                CoachText(blocks:shown)
+            } else {
+                ViewThatFits(in:.vertical) {
+                    CoachText(blocks:shown).fixedSize(horizontal:false,vertical:true)
+                    ScrollView { CoachText(blocks:shown).padding(.trailing,6) }
+                        .scrollIndicators(.visible).id(index)
+                }.frame(maxHeight:166)
+            }
         }
     }
 }
@@ -206,7 +211,7 @@ struct CoachReader:View {
                 VStack(alignment:.leading,spacing:12) {
                     if s.course.timer?.active == nil { PromptTimerOffer(s:s) }
                     else { TimerStrip(s:s) }
-                    CoachText(text)
+                    CoachText(text).padding(18).deskSurface()
                 }.frame(maxWidth:720,alignment:.leading).padding(24)
             }
             .background(slate)

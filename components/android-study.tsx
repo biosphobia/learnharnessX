@@ -12,70 +12,18 @@ import {StudyStopwatch} from "./study-stopwatch";
 import {pendingOffer} from "../src/core/android-study/stopwatch";
 import {StudyProgress} from "./study-progress";
 
-const style = `
-.study{position:absolute;inset:0;overflow:auto;background:#0e1a1f;color:#eff7f7;font:16px/1.5 system-ui;overflow-wrap:anywhere;color-scheme:dark}
-.study *{box-sizing:border-box}
-.study main{max-width:720px;margin:auto;padding:16px 16px 90px}
-.study nav,.study .line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.study nav{padding:8px 0;position:sticky;top:0;background:#0e1a1f;z-index:1}
-.study h1{font:bold 30px/1.14 system-ui;margin:16px 0}
-.study h2{font:bold 20px system-ui;margin:10px 0}
-.study summary,.study label,.study small{font:600 13px/1.5 system-ui;letter-spacing:.01em}
-.study summary{cursor:pointer;padding:10px 0}
-.study section,.study details{background:#16272e;border:1px solid #294149;border-radius:16px;margin:10px 0;padding:12px 15px}
-.study p{margin:.5em 0;white-space:pre-wrap}
-.study button,.study select,.study input,.study textarea{font:inherit;min-width:0;max-width:100%;border-radius:10px;padding:10px;border:1px solid #33515a;background:#16272e;color:#e1f7f3;min-height:44px}
-.study label{display:block;margin:10px 0;flex:1;min-width:110px}
-.study input,.study select,.study textarea{display:block;font-size:16px;width:100%;margin:4px 0}
-.study button{font-size:14px;font-weight:600;cursor:pointer}
-.study button:disabled{opacity:.5}
-.study nav button{flex:1;padding:3px;font-size:13px}
-.study .go,.study button[aria-pressed=true]{color:#092825;background:#69efd1;border-color:#69efd1}
-.study .summary{background:#18343b;color:white;border:0;padding:18px}
-.study .summary small{color:#b9e9db}
-.study .notice{color:#903809;background:#ffebda;padding:12px;border-radius:10px;position:sticky;top:62px;z-index:2}
-.study fieldset{padding:0;margin:0;border:0;min-width:0}
-.study a{color:inherit;text-decoration:underline}
-.study .prose{color:#e9f6f4;--foreground:#e9f6f4;--muted-foreground:#acc1c7}
+import {ArrowDownUp, ArrowUp, BookOpen, ChevronDown, LoaderCircle, PenLine, Search, Settings, X} from "lucide-react";
+import {DeskTitle, ExchangeHistory, StudyNavigation} from "./study-desk";
+import {usePracticeDraft} from "./use-practice-draft";
+import "./study-desk.css";
 
-.study .viewer{position:fixed;inset:0;z-index:10;background:#101c22;padding:12px;display:flex;flex-direction:column;gap:8px}
-.study .viewer iframe{border:none;width:100%;flex:1}
-.study input[type=checkbox]{display:inline;width:22px;min-height:22px;vertical-align:middle;accent-color:#69efd1}
-.study a.go{display:inline-block;padding:11px 16px;text-decoration:none;border-radius:12px;font-weight:650}
-.study .metrics{display:flex;gap:10px;margin:10px 0}
-.study .metrics div{flex:1;font-weight:700;font-size:22px}
-.study .metrics small{display:block;color:#b4d4d6}
-.study small,.study summary,.study .mint,.study a{color:#69efd1}
-.study .head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.study .head strong{flex:1;font-size:21px;letter-spacing:-.5px}
-.study .head button{color:#69efd1;background:transparent;border:0;padding:6px}
-.study nav{gap:2px;flex-wrap:nowrap}
-.study nav button{padding:2px;flex:1 0 auto;font-size:clamp(12px,3.4vw,13px)}
-@media(max-width:355px){.study nav{overflow-x:auto;scrollbar-width:none}}
-.study .clock-offer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-block:1px solid #355156;padding:10px 0;margin:8px 0 12px}
-.study .clock-offer span{width:100%;font-size:14px;line-height:1.4;color:#c7deda}
-.study .clock-offer button{padding:8px 14px}
-.study .clock-offer button:last-child{background:transparent;border-color:transparent;color:#c7deda}
-
-.study nav button:not([aria-pressed=true]){background:transparent;border-color:transparent}
-.study .summary{padding:12px 16px}
-.study h1{font-size:23px;margin:8px 0}
-.study input[type=file]{font-size:13px}
-.study input::file-selector-button{padding:4px 8px;color:#69efd1}
-.study hr{border-color:#33515a}
-.study textarea{background:#101c22}
-.study .route details{border:0;border-top:1px solid #33515a;border-radius:0;margin:7px 0 0;padding:0}
-.study .route summary{padding:8px 0}
-.study .route h2{margin:5px 0 10px}
-.study .route .shortfall{font-size:14px;color:#ffd6a6}
-.study .outcome{margin:6px 0;padding:9px 12px;border-radius:10px;background:#0e1a1f;font-size:14px}
-.study .outcome p,.study .outcome span{color:#b4d4d6}
-.study .board-start{border-top:1px solid #33515a;margin-top:12px;padding-top:14px}
-.study .board-start details{padding:0;margin:3px 0 0;border:0}
-.study .round-progress{display:flex;gap:5px;margin:12px 0}
-.study .round-progress span{height:4px;flex:1;border-radius:6px;background:#33515a}
-.study .round-progress .active{background:#69efd1}
-`;
+function revealSection(id:string) {
+ const el=document.getElementById(id);
+ if(!el)return;
+ const timer=document.querySelector(".study .timing");
+ const offset=timer && getComputedStyle(timer).position==="sticky"?timer.getBoundingClientRect().height:0;
+ el.closest(".study")?.scrollBy({top:el.getBoundingClientRect().top-offset-12,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+}
 type Body = Record<string, unknown> | FormData;
 type Meta = { chats: { id: string; title: string }[]; models: string[] };
 export default function AndroidStudy() {
@@ -88,8 +36,7 @@ export default function AndroidStudy() {
 		[suggest, toggle] = useState(true),
 		[offer, propose] = useState<{ pluginPrompt: string; pluginWhy: string }>();
 	const [lastEffort,setLastEffort] = useState<string>();
-	const [photos,setPhotos]=useState<TaggedPhoto[]>([]),
-  [examPhotos,setExamPhotos]=useState<TaggedPhoto[]>(),
+	const [examPhotos,setExamPhotos]=useState<TaggedPhoto[]>(),
   [processing,processPhotos]=useState(false),
 		[message, note] = useState("");
 	const [db, set] = useState<Ledger>(),
@@ -97,25 +44,27 @@ export default function AndroidStudy() {
 		[tab, show] = useState("Today"),
 		[busy, wait] = useState(false),
 		[error, warn] = useState(""),
-		[answer, type] = useState(""),
-		[confidence, rate] = useState("Unrated"),
 		[paper, pick] = useState(""),
 		[draft, edit] = useState(""),
 		[now, tick] = useState(Date.now);
-	const photo=photos.length>0;
+
  const lock = useRef(false),
 		root = useRef<HTMLDivElement>(null);
 	const c = db?.courses[db.active],
 		e = c?.exams.at(-1),
 		running = e && !e.end,
         oral=c?.uec?.oral;
+ const {answer,type,photos,setPhotos,confidence,rate,status,restore,clear} = usePracticeDraft(c);
+ const photo=photos.length>0;
 	function go(t: string) {
 		show(t);
         tick(Date.now());
+        setSync(false);
 		root.current?.scrollTo(0, 0);
 	}
 	async function send(body?: Body, dest?: string) {
 		if (lock.current||processing) return;
+        if(body)note("");
 		if (
 			body &&
 			!(body instanceof FormData) &&
@@ -142,32 +91,35 @@ export default function AndroidStudy() {
 						}
 					: { cache: "no-store" },
 			);
-			const result = await res.json();
+			const result = await res.json().catch(()=>{throw Error(res.status===413?"The upload is too large. Choose fewer pages or crop the paper.":"Coach lost the connection. Your answer is still here. Try again.")});
 			if (!res.ok) throw Error(result.error);
 			if(result.effort)setLastEffort(result.effort);
 			const next: Ledger = result.db,
 				active = next.courses[next.active]!,
 				exam = active.exams.at(-1);
-			if (!body) setMeta({ models: result.models, chats: result.chats });
+			if (!body) {
+                setMeta({ models: result.models, chats: result.chats });
+                restore(result.draft, active);
+                toggle(next.pluginSuggestions ?? (localStorage.getItem("studySuggestions")!=="off"));
+            }
+            if(body && !form && body.op==="suggestions")toggle(next.pluginSuggestions!==false);
 			if (body && !form && body.op === "tool") {
 				describe("");
 				change(undefined);
 				search("");
 				open(result.selected);
-				if (answer.trim().toLowerCase().startsWith("/plugin ")) type("");
+				if (body.mode==="build" && answer.trim().toLowerCase().startsWith("/plugin ")) type("");
 				propose(undefined);
 			}
-			if (result.imported || (body && !form && ["turn", "select", "new"].includes(String(body.op))))
+			if (result.imported || (body && !form && ["turn","select","new","uec","oral","oralStop"].includes(String(body.op))))
 				propose(result.offer);
 			if (result.imported) {
 				setSync(false);
 				describe("");
 				change(undefined);
 				open(undefined);
-				type("");
-				setPhotos([]);
-				pick("");
-				rate("Unrated");
+				clear(active);
+                pick("");
 				note(
 					(result.duplicate ? "Already up to date · " : "Notebook loaded · ") +
 						next.courses.length +
@@ -183,15 +135,14 @@ export default function AndroidStudy() {
    }
    if (result.imported || !body || (!form && !["move","timer"].includes(String(body.op))) || exam?.index !== e?.index || exam?.end)
 				edit(exam?.items[exam.index]?.answer ?? "");
-			if (body && !form && ["new", "select", "turn"].includes(String(body.op))) {
-				type("");
-				setPhotos([]);
-				rate("Unrated");
+			if (body && !form && ["new","select","turn","uec","oral","oralStop"].includes(String(body.op))) {
+                clear(active);
 				pick("");
 			}
 			set(next);
 			tick(Date.now());
 			if (exam && !exam.end && tab !== "Exam") go("Exam");
+            else if (exam && !form && body?.op==="move" && (e?.index!==exam.index || exam.end)) go("Exam");
 			else if (dest) go(dest);
 			else if (!body) go(exam && exam.percent === undefined ? "Exam" : active.goal ? "Today" : "Plan");
    return true;
@@ -203,7 +154,7 @@ export default function AndroidStudy() {
 		}
 	}
 	useEffect(() => {
-		toggle(localStorage.getItem("studySuggestions") !== "off");
+
 		void send();
 	}, []);
 	useEffect(() => {
@@ -238,13 +189,14 @@ export default function AndroidStudy() {
 	// merely opening a device left behind never creates a conflicting revision.
 	useEffect(() => {
 		if (!running || busy || processing || error || !left(e,Date.now()) || (examPhotos===undefined && draft === e.items[e.index]?.answer)) return;
-		const id = setTimeout(() => void move(e.index), 450);
+		const urgent = left(e,Date.now()) <= 4 || examPhotos!==undefined && examPhotos.length !== (e.items[e.index]?.photos?.length??0);
+        const id = setTimeout(() => void move(e.index), urgent?0:300);
 		return () => clearTimeout(id);
 	}, [draft, examPhotos, busy, processing, running, error, e]);
 	if (!db || !c)
 		return (
 			<div className="study">
-				<style>{style}</style>
+
 				<main>
 					<a href="/?sessions=1">← Sessions</a>
 					<p>{error || "Opening study plan…"}</p>
@@ -288,7 +240,7 @@ export default function AndroidStudy() {
 		);
 	}
 	const button = (action: string, main = false) => (
-		<button key={action} className={main ? "go" : ""} onClick={() => turn(action)}>
+		<button key={action} className={main ? "go" : ""} disabled={["Check my work","Ask"].includes(action)&&!answer.trim()&&!photo} onClick={() => turn(action)}>
 			{action}
 		</button>
 	);
@@ -298,9 +250,13 @@ export default function AndroidStudy() {
    disabled={!!(running && !left(e,now))} loading={processing} processing={processPhotos}
    legacy={!!(running&&e.items[e.index]!.photo)}/>;
  const seconds = e ? left(e, now) : 0;
+ const dirtyExam=!!running && (examPhotos!==undefined || draft!==e.items[e.index]?.answer);
+ const expiredDraft=!!running && !seconds && dirtyExam;
+ const visibleTools=tools.filter(t=>query.toLowerCase().trim().split(/\s+/).every(w=>
+   [t.current.title,t.current.summary,t.current.prompt].join(" ").toLowerCase().includes(w)));
  // Keep the current question and answer field above the written practice controls.
- const written=tab==="Today" && !oral && c.uec?.checked.includes(0);
- const routeCard=!pending && ["Today","Plan","Map"].includes(tab) &&
+ const written=tab==="Today" && !oral && !!c.uec;
+ const routeCard=!pending && (tab==="Plan" || tab==="Map" || (tab==="Today"&&!!c.uec)) &&
   <UECCard suggest={suggest} key={c.id} db={db} now={now} blocked={!!answer||!!photo||busy} send={send}/>;
 	const topic = (id: string) => {
 		const s = db.skills[id]!,
@@ -330,56 +286,46 @@ export default function AndroidStudy() {
 		);
 	};
 	return (
-		<div className="study" ref={root}>
-			<style>{style}</style>
+		<div className={running ? "study" : "study with-navigation"} ref={root}>
+
 			<main>
 				<header className="head">
-					<strong>Coach <small>0.9.8</small></strong>
-					<button aria-expanded={sync} onClick={() => setSync(!sync)}>
-						⇄ Sync
-					</button>
-					{!running && <button onClick={() => settings.open("keys")}>Settings</button>}
-				</header>
+					<DeskTitle version="0.9.9"/>
+                    <button aria-expanded={sync} onClick={()=>setSync(!sync)}><ArrowDownUp size={16}/>Sync</button>
+                    {!running&&<button aria-label="Settings" className="settings-btn" onClick={()=>settings.open("keys")}><Settings size={20}/></button>}
+                </header>
 				{sync && (
-					<SwitchDevices
+					<SwitchDevices revision={db.revision}
 						blocked={busy || processing || examPhotos!==undefined || !!(running && draft !== e.items[e.index]!.answer) || !!photo || !!answer}
 						load={(f) => void send(f)}
 					/>
 				)}
 				{activeTool && !pending && !c.quiet && <ToolView item={activeTool} close={() => open(undefined)} />}
-				{message && <p role="status">{message}</p>}
+				{message && <div className="notice" role="status">{message}<button className="compact" aria-label="Dismiss message" onClick={()=>note("")}><X size={18}/></button></div>}
 				<fieldset disabled={processing||(busy && !running)}>
 					{!running && (
 						<>
-							<select
-								aria-label="Subject"
-								value={db.active}
-								disabled={!!answer || !!photo}
-								onChange={(ev) => send({ op: "select", index: +ev.target.value }, "Today")}
-							>
-								{db.courses.map((s, i) => (
-									<option value={i} key={s.id}>
-										{s.goal || "New subject"}
-									</option>
-								))}
-							</select>
-							<nav>
-								{(oral?["Today","Plan"]:["Today", "Progress", "Map", "Exam", "Plugins", "Plan"]).map((t) => (
-									<button key={t} aria-pressed={t === tab} onClick={() => go(t)}>
-										{t}
-									</button>
-								))}
-							</nav>
+							<div className="topic-row">
+                                <select aria-label="Subject" value={db.active} disabled={!!answer||!!photo}
+                                  onChange={ev=>send({op:"select",index:+ev.target.value},"Today")}>
+                                    {db.courses.map((s,i)=>(
+                                        <option value={i} key={s.id}>{s.uec?"UEC 2027 · "+s.target+"% target":s.goal||"New subject"}</option>
+                                    ))}
+                                </select>
+                                <ChevronDown size={18} aria-hidden/>
+                            </div>
+                            <StudyNavigation tab={tab} oral={!!oral} go={go}/>
 						</>
 					)}
 					{error && (
 						<div role="alert" className="notice">
 							{error}
-						</div>
+                            <button className="compact" aria-label="Dismiss error" onClick={()=>warn("")}><X size={18}/></button>
+                        </div>
 					)}
 					{busy && !running && (
 						<div className="notice" role="status">
-							Working…
+							<LoaderCircle aria-hidden className="spin" size={18}/> Saving or waiting for Coach…
 						</div>
 					)}
 					{(tab==="Today"||tab==="Exam")&&<StudyStopwatch question={running?e.index+1:undefined} key={"timer-"+c.id} timer={c.timer} busy={busy||processing} send={send}/>}
@@ -415,26 +361,19 @@ export default function AndroidStudy() {
 								<button onClick={() => go("Plan")}>Set goal</button>
 							) : (
 								<>
-									{c.history.length > 1 && (
-										<details>
-											<summary>Previous exchanges</summary>
-											{c.history.slice(0, -1).map((h, i) => (
-												<div key={i}><b>{h.speaker}</b>{h.speaker==="Coach"?<CoachPanel text={h.text}/>:<p>{h.text}</p>}
-													{h.photo && <img alt="Paper working" src={h.photo} />}
-												<PhotoStrip photos={h.photos}/></div>
-											))}
-										</details>
-									)}
 									{latest ? (
-										<section>
-											<small>
-												{latest.speaker === "Coach" ? "COACH" : "YOUR LAST MESSAGE"}{" "}
-												{c.quiet ? " · INDEPENDENT" : c.exercise?.review ? " · RECALL" : ""}
-            {written&&c.uec?.directive?.task===latest.text?" · "+c.uec.directive.minutes+" MIN":""}
-											</small>
-											{suggestedMinutes!==undefined&&(
-             <div className="clock-offer" role="group" aria-label="Optional timer for this question">
-              <span>Try this at exam pace? Keep going past the target if you need to.</span>
+                                        <section className="lesson-panel" id="question">
+                                            <div className="panel-top">
+                                              <span className="caption"><BookOpen size={17}/>
+                                                {latest.speaker==="Coach"?"Coach":"Your message"}
+                                                {c.quiet?" · Independent":c.exercise?.review?" · Recall":""}
+                                                {written&&c.uec?.directive?.task===latest.text?" · "+c.uec.directive.minutes+" min":""}
+                                              </span>
+                                              <button className="compact" onClick={()=>revealSection("answer")}><PenLine size={15}/>Answer</button>
+                                            </div>
+                                            {suggestedMinutes!==undefined&&(
+             <div className="clock-offer" title="You can keep working past the target." role="group" aria-label="Optional timer for this question">
+              <span>Try a timed attempt?</span>
               <button type="button" className="go" onClick={()=>void send({op:"timer",mode:"accept"})}>Start {suggestedMinutes} min</button>
               <button type="button" onClick={()=>void send({op:"timer",mode:"dismiss"})}>No thanks</button>
              </div>
@@ -461,31 +400,36 @@ export default function AndroidStudy() {
 										</section>
 									)}
 									{latest && (
-										<>
-											<textarea
-												rows={4}
-												lang={oral?"ja":undefined} placeholder={oral?"日本語で説明してください…":"Show your reasoning…"}
-												value={answer}
-												onChange={(ev) => type(ev.target.value)}
-											/>
-											{paperInput}
-											<label>
-												Confidence
-												<select value={confidence} onChange={(ev) => rate(ev.target.value)}>
-													{["Unrated", "Low", "Medium", "High"].map((x) => (
-														<option key={x}>{x}</option>
-													))}
-												</select>
-											</label>
-											<div className="line">
-												{oral?<button className="go" disabled={!answer.trim()&&!photo} onClick={()=>turn("Check my work")}>{oral.step===2?"Finish and grade":"Submit explanation"}</button>:button("Check my work", true)}
-            {c.uec&&!c.uec.checked.includes(0)&&!answer&&!photo&&<button onClick={()=>type("1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?  8 ?")}>Fill in gaps</button>}
-												{!c.quiet && button("Hint")}
-												{!c.quiet && button("Ask")}
-											</div>
-										</>
-									)}
-									{!oral&&<>
+                                        <section className="answer-card" id="answer">
+                                            <div className="reply-top">
+                                                <span className="caption"><PenLine size={17}/>Your answer</span>
+                                                <button className="compact" onClick={()=>revealSection("question")}><ArrowUp size={15}/>Question</button>
+                                            </div>
+                                            <textarea rows={3} maxLength={20000} aria-label="Your answer"
+                                                lang={oral?"ja":undefined}
+                                                placeholder={oral?"日本語で説明してください…":"Write your reasoning or attach your notebook pages below."}
+                                                value={answer} onChange={ev=>type(ev.target.value)}/>
+                                            {paperInput}
+                                            <label className="confidence">
+                                                Confidence
+                                                <select value={confidence} onChange={ev=>rate(ev.target.value)}>
+                                                    {["Unrated","Low","Medium","High"].map(x=><option key={x}>{x}</option>)}
+                                                </select>
+                                            </label>
+                                            <div className="line submit-row">
+                                                {oral?<button className="go" disabled={!answer.trim()&&!photo} onClick={()=>turn("Check my work")}>{oral.step===2?"Finish and grade":"Submit explanation"}</button>:button("Check my work",true)}
+                                                {c.uec&&!c.uec.checked.includes(0)&&!answer&&!photo&&<button onClick={()=>type("1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?  8 ?")}>Fill in gaps</button>}
+                                                {!c.quiet && button("Hint")}
+                                                {!c.quiet && button("Ask")}
+                                            </div>
+                                            {(status||answer||photo)&&<div className="draft-row">
+                                                <span role="status">{status}</span>
+                                                {(answer||photo)&&<button className="compact" onClick={()=>{if(confirm("Discard this unsent answer and its photos?"))clear(c)}}>Discard draft</button>}
+                                            </div>}
+                                        </section>
+                                    )}
+                                    <ExchangeHistory key={c.id+"-history-"+c.history.length} history={c.history}/>
+                                    {!oral&&<>
 									{written?routeCard:<hr style={{ margin: "16px 0" }} />}
 									<div className="line">
 										{!c.uec&&button(c.route.length ? "Continue" : "Begin", true)}
@@ -534,9 +478,9 @@ export default function AndroidStudy() {
 								</p>
 								{button("Map prerequisites")}
 							</section>}
-							<h2>Planned recall</h2>
+							<h2>Planned recall</h2>{!p.picks.length&&<p className="subtle">No recall scheduled right now.</p>}
 							{p.picks.map(topic)}
-							<h2>Current subject</h2>
+							<h2>Current subject</h2>{!c.route.length&&<p className="subtle">Complete a check with Coach to start your skill map.</p>}
 							{c.route.map(topic)}
 						</>
 					)}
@@ -546,19 +490,11 @@ export default function AndroidStudy() {
 						) : (
 							<>
 								<h1>Plugins</h1>
-								<input placeholder="Search saved plugins" value={query} onChange={(ev) => search(ev.target.value)} />
-								{tools
-									.filter((t) =>
-										query
-											.toLowerCase()
-											.split(/\s+/)
-											.every((w) =>
-												[t.current.title, t.current.summary, t.current.prompt].join(" ").toLowerCase().includes(w),
-											),
-									)
-									.map((t) => (
-										<section key={t.id}>
-											<small>VERSION {t.version}</small>
+								<div className="tools-query"><Search aria-hidden size={18}/><input aria-label="Search saved plugins" placeholder="Search saved plugins" value={query} onChange={ev=>search(ev.target.value)}/></div>
+                                {!visibleTools.length&&<p className="subtle">No matching tools. Try another search or describe what you need below.</p>}
+                                {visibleTools.map(t=>(
+                                        <section key={t.id} className="tool-card">
+                                            <small>VERSION {t.version}</small>
 											<h2>{t.current.title}</h2>
 											<p>{t.current.summary}</p>
 											<div className="line">
@@ -614,8 +550,7 @@ export default function AndroidStudy() {
 										type="checkbox"
 										checked={suggest}
 										onChange={(ev) => {
-											toggle(ev.target.checked);
-											localStorage.setItem("studySuggestions", ev.target.checked ? "on" : "off");
+											void send({op:"suggestions",enabled:ev.target.checked});
 											propose(undefined);
 										}}
 									/>{" "}
@@ -691,7 +626,7 @@ export default function AndroidStudy() {
 									))}
 								</div>
 								<label>
-									Link a session for two-way learning updates
+									Use a previous session for context
 									<select name="chat" defaultValue={c.chat || ""}>
 										<option value="">None</option>
 										{meta.chats.map((s) => (
@@ -723,7 +658,7 @@ export default function AndroidStudy() {
 									{lastEffort && <strong> Last request · {lastEffort==="xhigh"?"Extra High":lastEffort}</strong>}
 								</p>
 								<p>
-									Coach can record assessed work in linked sessions and receives the last part of your linked session,
+									Coach reads recent messages from the linked session,
 									practice files and relevant progress when you study.
 								</p>
 								<button className="go">Save plan</button>
@@ -770,7 +705,7 @@ export default function AndroidStudy() {
 											{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
 										</h1>
 									</section>
-									{!seconds && <p>Time is up. Tap Submit to lock in saved work and mark it.</p>}
+									{!seconds && <p>{expiredDraft?"Time expired before the last edit was saved. Submit uses the last saved version.":"Time is up. Submit the saved work for marking."}</p>}
 									{e.paper && (
 										<details>
 											<summary>Original exam pages</summary>
@@ -784,25 +719,25 @@ export default function AndroidStudy() {
 									{e.items[e.index]!.photo && <img alt="Paper work" src={e.items[e.index]!.photo} />}
 									{paperInput}
 									<textarea
-										rows={6}
+										rows={6} maxLength={20000}
 										disabled={!seconds}
 										value={draft}
 										onChange={(ev) => edit(ev.target.value)}
 										placeholder="Your answer"
 									/>
-									<small>{error?"Check save status":busy || processing || examPhotos!==undefined || draft !== e.items[e.index]!.answer ? "Saving…" : "Saved on device"}</small>
+									<small>{expiredDraft?"Last edit outside the exam time":error?"Check save status":busy||processing||dirtyExam?"Saving…":"Saved on device"}</small>
 									<div className="line">
-										<button disabled={busy || !e.index} onClick={() => move(e.index - 1)}>
+										<button disabled={busy || !e.index || !seconds} onClick={() => move(e.index - 1)}>
 											Back
 										</button>
-										<button disabled={busy || e.index === e.items.length - 1} onClick={() => move(e.index + 1)}>
+										<button disabled={busy || !seconds || e.index === e.items.length - 1} onClick={() => move(e.index + 1)}>
 											Next
 										</button>
 										<button
 											className="go"
 											disabled={busy}
 											onClick={() => {
-												if (!seconds || confirm("Submit all answers for marking?")) void move(e.index, true);
+												if (expiredDraft?confirm("The last edit missed the deadline. Submit only the saved work?"):!seconds||confirm("Submit all answers for marking?")) void move(e.index,true);
 											}}
 										>
 											Submit

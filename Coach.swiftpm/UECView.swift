@@ -19,7 +19,7 @@ struct UECView:View {
                 }
                 CoachText(s.lesson.entries.last(where:{$0.coach})?.text ?? r.task.question)
                 Text("Explain in Japanese. Dictate with the mic, stop it and check the text before tapping Check. You can also type. Coach waits until after both follow-ups to give feedback in English.").font(.subheadline)
-                Button("Resume on Blackboard") { close() }.buttonStyle(.borderedProminent)
+                Button("Resume on Blackboard") { close() }.buttonStyle(StudyButton(primary:true))
                 Button("End without grading") { s.leaveOral() }
             } else if let u = s.course.uec {
                 if u.diagnostic {
@@ -45,10 +45,10 @@ struct UECView:View {
                     if existing == nil { s.lesson.loadUEC(0) }
                     s.flush()
                     close()
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(StudyButton(primary:true))
                 Text("Math first · 25-minute diagnostic. If you started on Android, import via Sync first.").font(.footnote)
             }
-        }.disabled(s.busy || s.course.exams.last.map{$0.percent == nil} == true)
+        }.listRowBackground(DeskTheme.panel).disabled(s.busy || s.course.exams.last.map{$0.percent == nil} == true)
     }
     @ViewBuilder func adaptive(_ u:UECProgress) -> some View {
         let pace = UECPace(s.book)
@@ -59,7 +59,11 @@ struct UECView:View {
             }
         }
         if let d = u.directive {
-            Text("Coach’s lesson · \(d.minutes) min").font(.headline)
+            HStack {
+                Label("Coach’s lesson",systemImage:"book.fill")
+                Spacer()
+                Label("\(d.minutes) min",systemImage:"clock").monospacedDigit()
+            }.font(.headline).foregroundStyle(DeskTheme.accent)
             CoachText(d.task)
             CoachText(d.reason).foregroundStyle(.secondary)
             if s.lesson.entries.last?.text == d.task { PromptTimerOffer(s:s) }
@@ -73,7 +77,7 @@ struct UECView:View {
         Button("Coach, choose next") {
             close()
             s.send(.daily)
-        }.buttonStyle(.borderedProminent)
+        }.buttonStyle(StudyButton(primary:true))
         .disabled(!canSwitch)
         if !canSwitch {
             Text("Finish independent work, stop the mic and submit any draft first.").font(.footnote)
@@ -145,7 +149,7 @@ struct UECView:View {
             Text("Finish independent work, stop the mic and clear any unsent answer or active plugin build before starting.").font(.footnote)
         } else {
             if let review = due.first {
-                Button("Review due · "+review.name+" (\(due.count) due)") { begin(review.index) }.buttonStyle(.borderedProminent)
+                Button("Review due · "+review.name+" (\(due.count) due)") { begin(review.index) }.buttonStyle(StudyButton(primary:true))
             }
             if due.first?.index != index {
                 Button((reviewed ? "Retry · " : "Start · ")+round.name) { begin(index) }

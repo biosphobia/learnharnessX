@@ -30,17 +30,28 @@ struct MockExam:Codable,Identifiable {
         guard total > 0,questions.allSatisfy({$0.score != nil}) else { return nil }
         return questions.reduce(0){$0+($1.score ?? 0)}*100/total
     }
-    func left(_ now:Date) -> Int { max(0,minutes*60-Int(now.timeIntervalSince(started ?? now))) }
+    // A suspended exam may wake hours after its deadline. Use the same
+    // cutoff for question time, submission, and the resulting study block.
+    private func examTime(_ now:Date) -> Date {
+        guard let started else { return now }
+        let deadline = started.addingTimeInterval(Double(minutes) * 60)
+        return min(deadline, max(started, now))
+    }
+    var effectiveSubmission:Date? { submitted.map(examTime) }
+    func left(_ now:Date) -> Int { max(0,minutes*60-Int(examTime(now).timeIntervalSince(started ?? now))) }
     mutating func move(_ index:Int,now:Date = Date()) {
         guard questions.indices.contains(index), submitted == nil else { return }
-        if let touched { questions[self.index].seconds += max(0,min(left(touched),Int(now.timeIntervalSince(touched)))) }
+        let until = examTime(max(touched ?? now, now))
+        if let previous = touched ?? started {
+            questions[self.index].seconds += max(0,Int(until.timeIntervalSince(examTime(previous))))
+        }
         self.index = index
-        self.touched = now
+        self.touched = until
     }
     mutating func submit(now:Date = Date()) {
         guard submitted == nil else { return }
         move(index,now:now)
-        submitted = now
+        submitted = touched ?? examTime(now)
     }
 }
 
@@ -81,6 +92,10 @@ extension MockExam {
             if !empty { checks.append(contentsOf:row.checks ?? []) }
         }
         questions = revised
+        // Older versions saved the wake-up time as the submission. Normalize
+        // those timestamps only after a complete grade has been validated.
+        submitted = effectiveSubmission
+        if let touched { self.touched = examTime(touched) }
         return checks
     }
 }

@@ -33,8 +33,8 @@ struct StudyDesk:View {
                     } header: { Text("Today") }
                     Section("Progress") {
                         NavigationLink { StudyProgressView(s:s) } label: { Label("Progress and daily log",systemImage:"chart.bar.fill") }
-                        NavigationLink("Skills, prerequisites and mistakes") { SkillsView(s:s) }
-                        NavigationLink("Mock exams and results") { ExamsView(s:s) }
+                        NavigationLink { SkillsView(s:s) } label: { Label("Skills and mistakes", systemImage:"list.bullet.indent") }
+                        NavigationLink { ExamsView(s:s) } label: { Label("Mock exams and results", systemImage:"doc.text") }
                         Text(s.course.trend).font(.footnote)
                         Text(s.course.forecast()).font(.footnote).foregroundStyle(.secondary)
                         if s.course.uec == nil && !plan.next.isEmpty {
@@ -52,10 +52,10 @@ struct StudyDesk:View {
                     schedule
                     sources
                 }
-                NavigationLink("Study timer and marks") { StudyTimerView(s:s) }
-                NavigationLink("Switch devices") { HandoffView(s:s) }
+                NavigationLink { StudyTimerView(s:s) } label: { Label("Study timer and marks",systemImage:"stopwatch") }
+                NavigationLink { HandoffView(s:s) } label: { Label("Switch devices",systemImage:"arrow.left.arrow.right") }
             }
-            .navigationTitle("Study plan").navigationBarTitleDisplayMode(.inline)
+            .studyList().navigationTitle("Study plan").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .fileImporter(isPresented:$picking,allowedContentTypes:[.pdf,.image,.plainText,.text]) { result in
                 guard case .success(let url) = result else { return }
@@ -74,10 +74,10 @@ struct StudyDesk:View {
         }.interactiveDismissDisabled(reading)
     }
     func metric(_ name:String,_ n:Int) -> some View {
-        VStack(alignment:.leading) {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-            Text("\(n) min").font(.title3.bold()).monospacedDigit()
-        }.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment:.leading,spacing:6) {
+            Text(name).font(.caption.weight(.medium)).foregroundStyle(DeskTheme.muted)
+            Text("\(n) min").font(.title3.bold()).monospacedDigit().foregroundStyle(DeskTheme.accent)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(10).deskSurface(radius:12)
     }
     func run(_ action:Action) {
         if action == .independent { s.course.quiet = true }
@@ -147,7 +147,7 @@ struct SkillsView:View {
                     }
                 }
             }
-        }.searchable(text:$filter).navigationTitle("Skill map")
+        }.studyList().searchable(text:$filter).navigationTitle("Skill map")
     }
 }
 struct SkillDetail:View {
@@ -179,6 +179,6 @@ struct SkillDetail:View {
                     }
                 }
             }
-        }.navigationTitle(c.name)
+        }.studyList().navigationTitle(c.name)
     }
 }

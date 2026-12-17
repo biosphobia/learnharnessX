@@ -36,7 +36,7 @@ struct StudyTransfer:Codable {
         if book.revision == current.revision { return current }
         let blank = current.lessons.count == 1 && current.lessons.allSatisfy {
             $0.goal.isEmpty && $0.entries.isEmpty && $0.ideas.isEmpty &&
-            $0.thoughts.isEmpty && !$0.hasPhotoDraft && ($0.course?.timer?.runs.isEmpty ?? true) &&
+            $0.thoughts.isEmpty && !$0.hasPhotoDraft && ($0.savedPhotoDrafts ?? []).isEmpty && ($0.course?.timer?.runs.isEmpty ?? true) &&
             $0.pages.allSatisfy{$0.ink.isEmpty && $0.typed.isEmpty} &&
             ($0.course?.sources.isEmpty ?? true) && ($0.course?.exams.isEmpty ?? true) && ($0.course?.route.isEmpty ?? true)
         } && (current.learning?.skills.isEmpty ?? true) && (current.learning?.work.isEmpty ?? true)

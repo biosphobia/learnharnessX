@@ -46,7 +46,7 @@ export function UECCard({db,send,blocked,now,suggest}:{db:Ledger;suggest:boolean
  const restricted=sealed(selected,now);
  return <section className="route">
   <small>UEC · {forecast.days} DAYS LEFT · {forecast.minutesToday} MIN TODAY</small>
-  {!diag?<><h2>Starting assessment</h2><p>Answer below, then tap Check my work. Use ? for gaps. Connect ChatGPT in Plan for diagnosis.</p></>:
+  {!diag?<><h2>Exam preparation</h2><p>Use ? for gaps. Connect ChatGPT in Plan for your diagnosis.</p></>:
    <>
     {challenge?<><h2>Coach’s lesson · {challenge.minutes} min</h2>
       <details><summary>Why this task?</summary>

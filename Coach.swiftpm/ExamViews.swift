@@ -48,7 +48,7 @@ struct ExamsView:View {
                 }
             }
         }
-        .navigationTitle("Exam practice").navigationBarTitleDisplayMode(.inline)
+        .studyList().navigationTitle("Exam practice").navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(loading || running)
         .navigationBarBackButtonHidden(loading)
         .fullScreenCover(isPresented:$running) {
@@ -92,7 +92,7 @@ struct ExamsView:View {
                 l.assisted = false
                 l.confidence = "Unrated"
                 l.exercise = Exercise(targets:[],start:exam.started ?? Date(),review:false,method:"Timed mock")
-                data.assess(checks,lesson:&l,course:&c,now:exam.submitted ?? Date())
+                data.assess(checks,lesson:&l,course:&c,now:exam.effectiveSubmission ?? Date())
                 s.book.learning = data
                 s.course = c
                 s.flush()
@@ -126,11 +126,11 @@ struct ExamRoom:View {
             ScrollView {
                 CoachText(question.question).frame(maxWidth:.infinity,alignment:.leading)
                 if let data = question.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }
-            }.frame(maxHeight:170)
+            }.padding(12).frame(maxHeight:180).deskSurface()
             ZStack {
                 Paper(style:"Dots")
                 Blackboard(pad:pad,pencilOnly:s.book.prefs.pencilOnly)
-            }.background(slate).clipped()
+            }.background(slate).clipped().overlay(RoundedRectangle(cornerRadius:12).stroke(DeskTheme.line).allowsHitTesting(false))
             HStack {
                 Button("Pen") { pad.tool = .pen }
                 Button("Erase") { pad.tool = .erase }
@@ -228,6 +228,6 @@ struct ExamReport:View {
                     CoachText(q.rubric)
                 }
             }
-        }.navigationTitle(exam.title)
+        }.studyList().navigationTitle(exam.title)
     }
 }

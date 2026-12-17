@@ -87,6 +87,7 @@ struct Lesson: Identifiable, Codable {
     var page = 0
     var thoughts = ""
     var draftPhotos:[TaggedPhoto]?
+    var savedPhotoDrafts:[[TaggedPhoto]]?
     var hasPhotoDraft:Bool { draftPhotos?.isEmpty == false }
     var confidence = "Unrated"
 }
@@ -109,6 +110,7 @@ struct Notebook: Codable {
     var valid: Bool {
         lessons.indices.contains(active) && lessons.allSatisfy { lesson in
             lesson.pages.indices.contains(lesson.page) && TaggedPhoto.valid(lesson.draftPhotos) &&
+            (lesson.savedPhotoDrafts ?? []).allSatisfy { TaggedPhoto.valid($0) } &&
             lesson.entries.allSatisfy { $0.validMetadata && TaggedPhoto.valid($0.photos) } &&
             (lesson.course?.exams.allSatisfy { exam in
                 exam.questions.allSatisfy { TaggedPhoto.valid($0.photos) }

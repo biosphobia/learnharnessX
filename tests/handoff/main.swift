@@ -97,6 +97,7 @@ if CommandLine.arguments[2] == "send" {
     adaptive.id = UUID()
     adaptive.pages = [SheetData(ink:Data([0,9,3]))]
     adaptive.thoughts = "unsent algebra"
+    adaptive.draftPhotos = [TaggedPhoto(tag:"Earlier algebra",data:Data([255,216,254]))]
     adaptive.course!.uec!.directive = CoachDirective(unit:"M3",reason:"Test the domain",minutes:9,task:"どの値を除外しますか。")
     adaptive.course!.uec!.coverage["M3"] = UnitRecord(result:"independent",at:1797285123250,passes:1,evidence:"Stated the restriction")
     b.lessons.append(adaptive)
@@ -143,6 +144,8 @@ if CommandLine.arguments[2] == "send" {
     precondition(b.lessons[2].exercise?.method == "Oral 1")
     let adaptive = b.lessons[3]
     precondition(adaptive.phase == .teach)
+    precondition(!adaptive.hasPhotoDraft && adaptive.savedPhotoDrafts?.first?.first?.tag == "Earlier algebra")
+    precondition(adaptive.savedPhotoDrafts?.first?.first?.data == Data([255,216,254]))
     precondition(adaptive.timerOffer?.timerMinutes == 7)
     precondition(adaptive.entries.last?.atMs == 1797371523250 && adaptive.entries.last?.origin == "coach")
     precondition(adaptive.entries.last?.studyTopics?.first == adaptive.course?.uec?.directive?.topic?.title)

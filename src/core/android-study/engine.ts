@@ -106,6 +106,7 @@ export interface Course {
 	chat?: string;
 }
 export interface Ledger {
+ pluginSuggestions?:boolean;
  tools?: import("../../server/study-tools.ts").StudyTool[];
 	paperPages?: string[];
 	transfer?: { head: string; parents: string[]; original?: unknown };

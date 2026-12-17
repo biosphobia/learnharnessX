@@ -58,7 +58,7 @@ struct HandoffView:View {
             }
             if !status.isEmpty { Text(status) }
         }
-        .navigationTitle("Switch devices")
+        .studyList().navigationTitle("Switch devices")
         .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"Coach-\(Int(Date().timeIntervalSince1970))") { result in
             do { _ = try result.get(); status = "Saved. Import on the other device before continuing." }
             catch { status = error.localizedDescription }

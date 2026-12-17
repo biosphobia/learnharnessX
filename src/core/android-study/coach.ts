@@ -80,7 +80,11 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 	const mock = r.action === "Mock",
 		mark = r.action === "Mark",
 		checking = r.action === "Check my work";
-	if(c.uec?.oral)return oralInput(c,r,now);
+	// A pending iPad mock must be gradable even before the UEC diagnostic.
+    // Marking does not complete the diagnostic or unlock any other lesson.
+    if(c.uec && !c.uec.checked.includes(0) && !checking && !mark)
+        throw Error("Submit your diagnostic with Check my work first. Write ? for gaps.");
+    if(c.uec?.oral)return oralInput(c,r,now);
 	const choosing=!!c.uec && r.action==="Continue";
  if (choosing && (c.quiet || !c.uec!.checked.includes(0))) throw Error("Submit independent work before changing tasks.");
  if (!c.goal.trim()) throw Error("Set your goal first.");
@@ -111,7 +115,7 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 		name: f.name,
 		kind: f.kind,
 		text: mock || mark ? f.text : f.text.slice(0, 12000),
-		imageNumbers: (f.images ?? (f.image ? [f.image] : [])).slice(0, mark || r.paper ? 16 : 3).map(attach),
+		imageNumbers: (f.images ?? (f.image ? [f.image] : [])).slice(0, mark ? undefined : r.paper ? 16 : 3).map(attach),
 	}));
 	const course = c.uec && !mock && !mark ? {
   goal:c.goal,target:c.target, ...pace(db,now,c)
@@ -195,13 +199,88 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 					' Return {"message":"plain text for learner","method":"...","topics":[],"checks":[]}. Begin with diagnosis. Map prerequisites and Begin must supply topics. Ask and Hint preserve current task. On a miss, elicit a correction and schedule a fresh transfer check. If time is tight prioritize high-weight blockers. Avoid giving methods away on retrieval. Use the same skill names across courses only for identical concepts.');
 	return { system:system+(mock||mark?"":guidance(c,choosing,checking))+(maySuggest(c,r.action)?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
 }
-export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: string, at: number, now: number) {
-	const data = JSON.parse(
+function readReply(raw: string) {
+    return JSON.parse(
 		raw
 			.trim()
 			.replace(/^\x60\x60\x60(?:json)?/i, "")
 			.replace(/\x60\x60\x60$/, ""),
 	);
+}
+
+const imageBudget = 30 * 1024 * 1024;
+type GradingItem = {
+    marks: number;
+    workingPhoto?: number;
+    pages?: { image: number; tag: string }[];
+    pencilWork?: number;
+};
+type Prepared = Pick<ReturnType<typeof prepare>, "system" | "text" | "images">;
+
+// Keep every question intact, repeat the complete answer key, and renumber
+// image references within each request. No ledger mutation occurs here.
+// applyReply validates the combined result and records the mock only once.
+export async function completePrepared(
+    action: RequestData["action"], input: Prepared,
+    send: (system:string, text:string, images:string[]) => Promise<string>,
+): Promise<string> {
+    const {system, text, images} = input;
+    if (images.reduce((sum,url)=>sum+url.length,0) <= imageBudget) return send(system,text,images);
+    if (action !== "Mark")
+        throw Error("Too many images to check together. Reduce reference images or split the submission. No pages were graded.");
+
+    const payload = JSON.parse(text) as {files:{imageNumbers:number[]}[];items:GradingItem[]};
+    const keyCount = payload.files.reduce((n,f)=>n+f.imageNumbers.length,0);
+    const keyImages = images.slice(0,keyCount);
+    const keySize = keyImages.reduce((sum,url)=>sum+url.length,0);
+    const makeGroup = () => ({items:[] as GradingItem[], images:keyImages.slice(), size:keySize});
+    let group = makeGroup();
+    const groups = [group];
+    let included = keyCount;
+    for (const item of payload.items) {
+        const refs = [item.workingPhoto, ...(item.pages??[]).map(p=>p.image), item.pencilWork]
+            .filter((n): n is number => n !== undefined);
+        const size = refs.reduce((total,n)=>total+images[n-1]!.length,0);
+        if (keySize + size > imageBudget)
+            throw Error("One answer and its marking key exceed the image limit. Keep your saved mock and try grading it on iPad. No pages were graded.");
+        if (group.size + size > imageBudget) {
+            group = makeGroup();
+            groups.push(group);
+        }
+        const attach = (n:number) => group.images.push(images[n-1]!);
+        group.items.push({
+            ...item,
+            workingPhoto: item.workingPhoto && attach(item.workingPhoto),
+            pages: item.pages?.map(p=>({...p, image:attach(p.image)})),
+            pencilWork: item.pencilWork && attach(item.pencilWork),
+        });
+        included += refs.length;
+        group.size += size;
+    }
+    if (included !== images.length) throw Error("Could not match all exam images. Nothing was graded.");
+    const rows: z.infer<typeof marking>["rows"] = [];
+    for (const part of groups) {
+        const offset = rows.length;
+        const instructions = system + " This batch begins at original question " + (offset + 1) +
+            ". Use original question numbers to match the key. Return exactly " + part.items.length +
+            " rows, numbered locally from 1 in the order supplied. Only grade the supplied items.";
+        const raw = await send(instructions, JSON.stringify({...payload,items:part.items}), part.images);
+        try {
+            const result = marking.parse(readReply(raw)).rows;
+            if (result.length !== part.items.length) throw Error();
+            for (const [i,row] of result.entries()) {
+                if (row.number !== i+1 || row.score < 0 || row.score > part.items[i]!.marks) throw Error();
+                rows.push({...row, number:offset + row.number});
+            }
+        } catch {
+            throw Error("Coach returned an incomplete exam grade. Retry marking. Your answers are saved and no partial scores were recorded.");
+        }
+    }
+    return JSON.stringify({rows});
+}
+
+export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: string, at: number, now: number) {
+	const data = readReply(raw);
 	const c = db.courses[db.active]!;
 	if(c.uec?.oral)return acceptOral(db,r,data,at,now);
 	if (r.action === "Mock") {

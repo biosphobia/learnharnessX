@@ -38,6 +38,35 @@ import Foundation
   precondition(imported.lessons[0].course?.exams[0].questions[0].photos==pages)
   precondition(imported.lessons[0].draftPhotos==newPhotos)
   precondition(imported.lessons[0].entries.suffix(2).first?.photos==pages)
+  let start = Date(timeIntervalSince1970:1_800_000_000)
+  let deadline = start.addingTimeInterval(1800)
+  let late = start.addingTimeInterval(12_600)
+  var resumed = MockExam(title:"Wake from sleep",minutes:30,questions:[
+   ExamItem(question:"A",marks:10,rubric:"A",photos:pages),
+   ExamItem(question:"B",marks:10,rubric:"B")],started:start,touched:start)
+  resumed.move(1,now:start.addingTimeInterval(300))
+  let beforeExpiry = resumed
+  resumed.submit(now:late)
+  precondition(resumed.submitted == deadline && resumed.touched == deadline)
+  precondition(resumed.questions.map { $0.seconds } == [300,1500])
+  precondition(resumed.questions[0].photos == pages)
+  precondition(resumed.left(start.addingTimeInterval(-10)) == 1800)
+  var early = beforeExpiry
+  early.submit(now:start.addingTimeInterval(900))
+  precondition(early.submitted == start.addingTimeInterval(900))
+  precondition(early.questions.map { $0.seconds } == [300,600])
+  var legacy = resumed
+  legacy.submitted = late
+  legacy.touched = late
+  precondition(legacy.effectiveSubmission == deadline)
+  _ = try legacy.grade(ExamGrade(rows:[
+   .init(number:1,score:10,feedback:"OK",category:"correct",checks:nil),
+   .init(number:2,score:0,feedback:"",category:"",checks:nil)]))
+  precondition(legacy.touched == deadline && legacy.submitted == deadline)
+  var practice = Learning(), lesson = Lesson(), course = Course()
+  lesson.exercise = Exercise(targets:[],start:start,review:false,method:"Timed mock")
+  practice.assess([],lesson:&lesson,course:&course,now:legacy.effectiveSubmission!)
+  precondition(practice.work.first?.seconds == 1800)
   print("Tagged photos, limits, retention, transfer, oral and mock checks passed.")
  }
 }

@@ -42,7 +42,7 @@ struct Lessons:View {
                     Button("Extra mixed review") { dismiss(); s.send(.review) }
                         .disabled(s.busy || DailyPlan(s.book).due.isEmpty)
                 }
-            }.navigationTitle("Lessons").toolbar { Button("Done") { dismiss() } }
+            }.studyList().navigationTitle("Lessons").toolbar { Button("Done") { dismiss() } }
         }
     }
 }
@@ -52,19 +52,49 @@ struct History:View {
     var body:some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:22) {
+                LazyVStack(alignment:.leading,spacing:12) {
                     ForEach(s.lesson.entries) { e in
                         VStack(alignment:.leading,spacing:7) {
-                            Text(e.androidKind.map { "Android · " + $0 } ?? (e.coach ? "Coach" : "You")).font(.caption.bold()).foregroundStyle(e.coach ? Color.mint : Color.secondary)
+                            HStack(alignment:.firstTextBaseline) {
+                                Text(e.androidKind.map { "Android · " + $0 } ?? (e.coach ? "Coach" : "You"))
+                                    .font(.subheadline.bold()).foregroundStyle(e.coach ? DeskTheme.accent : DeskTheme.text)
+                                Spacer()
+                                if let stamp = e.atMs {
+                                    Text(Date(timeIntervalSince1970:stamp/1000).formatted(date:.abbreviated,time:.shortened))
+                                        .font(.caption).foregroundStyle(DeskTheme.muted)
+                                }
+                            }
                             if let data = e.photo,let pic = UIImage(data:data) { Image(uiImage:pic).resizable().scaledToFit() }
                             AttachedPhotos(e.photos)
                             if e.coach { CoachText(e.text) }
                             else { Text(e.text).textSelection(.enabled).lineSpacing(4) }
-                            if e.coach { Button("Read aloud") { s.voice.speak(e.text,s.book.prefs) }.font(.caption) }
-                        }.frame(maxWidth:.infinity,alignment:.leading)
+                            if e.coach {
+                                Button { s.voice.speak(e.text,s.book.prefs) } label: {
+                                    Label("Read aloud",systemImage:"speaker.wave.2").font(.subheadline).frame(minHeight:44)
+                                }
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
+                            .deskSurface(color:e.coach ? DeskTheme.panel : DeskTheme.raised)
+                    }
+                    if let drafts = s.lesson.savedPhotoDrafts, !drafts.isEmpty {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text("Unsent pages from before the switch").font(.headline)
+                            Text("These pages stay separate until you choose to attach them.").font(.subheadline)
+                            ForEach(drafts.indices,id:\.self) { i in
+                                AttachedPhotos(drafts[i])
+                                Button("Attach to current answer") {
+                                    guard !s.busy, !s.lesson.hasPhotoDraft,
+                                          s.lesson.savedPhotoDrafts == drafts else { return }
+                                    s.lesson.draftPhotos = drafts[i]
+                                    s.lesson.savedPhotoDrafts?.remove(at:i)
+                                    s.flush()
+                                    dismiss()
+                                }.disabled(s.busy || s.lesson.hasPhotoDraft)
+                            }
+                        }.padding().deskSurface()
                     }
                 }.padding()
-            }.defaultScrollAnchor(.bottom).navigationTitle("Lesson history")
+            }.defaultScrollAnchor(.bottom).background(DeskTheme.background).navigationTitle("Lesson history")
             .toolbar { Button("Done") { dismiss() } }
         }
     }
@@ -151,7 +181,7 @@ struct PreferencesView:View {
                     Text("Use a private folder. Lesson text, ink, feedback and preferences are stored there. Account credentials stay in Keychain.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Coach settings")
+            .studyList().navigationTitle("Coach settings")
             .toolbar { Button("Done") { dismiss() } }
             .sheet(item:$account.page,onDismiss:{account.cancelLogin()}) { page in Browser(url:page.url) }
             .fileImporter(isPresented:$choose,allowedContentTypes:[.folder]) { result in

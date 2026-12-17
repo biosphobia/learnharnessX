@@ -32,3 +32,22 @@ test("plugin build, edit, reuse, invalid edit, restore, conflict and independent
 	assert.equal(receive(synced, packet, true), synced);
 	assert.throws(() => mergeTools([], [{ ...old, current: { ...old.current, code: "root.innerHTML='</script>'" } }]));
 });
+test("Windows line endings and one JavaScript enclosure keep the same import and syntax checks", async () => {
+	const db = initial();
+	const header = '{"title":"Slope","summary":"Move a point"}\r\n';
+	const code = "root.textContent='Tangent'";
+	const id = await changeTools(db, { mode: "build", prompt: "A slope lab" },
+		async () => header + "```javascript\r\n" + code + "\r\n```");
+	assert.equal(toolsFor(db)[0]?.current.code, code);
+	const before = structuredClone(db);
+	for (const body of ["```js\nroot(\n```", "```javascript\nroot.innerHTML='</script>'\n```", "```js\n" + code, code + "\n```"]) {
+		await assert.rejects(changeTools(db, { mode: "build", id, prompt: "Revise" }, async () => header + body));
+		assert.deepEqual(db, before);
+	}
+	const packet = transfer(db, true);
+	const plain = receive(initial(), packet);
+	const trusted = receive(plain, packet, true);
+	assert.equal(toolsFor(trusted).length, 2);
+	assert.equal(toolsFor(trusted)[1]?.current.code, code);
+	assert.equal(receive(trusted, packet, true), trusted);
+});

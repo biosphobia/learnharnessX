@@ -22,6 +22,8 @@ struct PluginLibrary:View {
                     Text("Suggestions need your approval. Opening a saved tool uses no Astra tokens. Each build or edit uses your ChatGPT allowance.").font(.footnote)
                 }
             }
+            .studyList()
+            .disabled(!s.pluginsAllowed)
             .navigationTitle("Plugins")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text:$query,prompt:"Search names, descriptions and prompts")
@@ -58,6 +60,7 @@ struct PluginLibrary:View {
         }
     }
     func submit(_ force:Bool) {
+        guard s.pluginsAllowed else { return }
         if hub.build(account:s.account,board:attach ? s.pad.image() : nil,typed:attach ? s.sheet.typed : "",forceNew:force) { dismiss() }
     }
     func row(_ item:StudyPlugin) -> some View {
@@ -89,17 +92,18 @@ struct ToolPane:View {
         VStack(spacing:0) {
             HStack {
                 Text(item.current.title).font(.headline).lineLimit(1)
+                Text("v\(item.version)").font(.caption.monospacedDigit()).foregroundStyle(DeskTheme.muted)
                 Spacer()
                 Button("Edit",action:edit).disabled(hub.building)
                 Button { expanded.toggle() } label:{
-                    Image(systemName:expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").frame(width:38,height:44)
+                    Image(systemName:expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").frame(width:44,height:44)
                 }.accessibilityLabel(expanded ? "Dock" : "Expand")
-                Button { hub.active = nil; expanded = false } label:{ Image(systemName:"xmark").frame(width:38,height:44) }.accessibilityLabel("Close plugin")
-            }.padding(.horizontal,10)
+                Button { hub.active = nil; expanded = false } label:{ Image(systemName:"xmark").frame(width:44,height:44) }.accessibilityLabel("Close plugin")
+            }.padding(.horizontal,10).tint(DeskTheme.accent)
             Divider()
             PluginWeb(item:item).id(item.id.uuidString+"-"+String(item.version))
-        }.background(slate).clipShape(RoundedRectangle(cornerRadius:16))
-        .overlay(RoundedRectangle(cornerRadius:16).stroke(.mint.opacity(0.45)))
+        }.background(DeskTheme.panel).clipShape(RoundedRectangle(cornerRadius:16))
+        .overlay(RoundedRectangle(cornerRadius:16).stroke(DeskTheme.line).allowsHitTesting(false))
         .shadow(radius:10)
     }
 }

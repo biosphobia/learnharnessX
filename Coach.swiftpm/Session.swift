@@ -323,7 +323,20 @@ import PencilKit
             }
         }
     }
+    var pluginsAllowed:Bool {
+        !independent && !course.quiet && course.uec?.diagnostic != true &&
+            course.exams.last.map({ $0.percent == nil }) != true
+    }
     func send(_ action:Action,words:String = "") {
+        // Handle an explicit plugin command before an exam can consume it as an answer.
+        if (action == .ask || action == .answer), let brief = PluginRules.direct(lesson.thoughts) {
+            guard pluginsAllowed else { alert = "Finish independent work or grade your mock before using plugins."; return }
+            guard !plugins.building else { alert = "Finish the current plugin build first."; return }
+            plugins.resetDraft()
+            plugins.draft = brief
+            if plugins.build(account:account) { lesson.thoughts = "" } else { alert = plugins.notice }
+            return
+        }
         if let round = course.uec?.oral {
             if action == .answer { submitOral(round) }
             else if !action.passive { alert = "Oral exam in progress. Submit with Check or end the round in Study." }
@@ -347,13 +360,6 @@ import PencilKit
         let sendsPhotos = [.ask,.answer,.hint].contains(action)
         if lesson.hasPhotoDraft && !action.passive && !sendsPhotos {
             alert = "Submit or remove your attached photos before changing tasks."
-            return
-        }
-        if action == .ask, let brief = PluginRules.direct(lesson.thoughts) {
-            guard !plugins.building else { alert = "Finish the current plugin build first."; return }
-            plugins.resetDraft()
-            plugins.draft = brief
-            if plugins.build(account:account) { lesson.thoughts = "" } else { alert = plugins.notice }
             return
         }
         if busy && automatic && !action.passive { disableLive() }
@@ -432,7 +438,7 @@ import PencilKit
         }
         let allowNew = !course.quiet && plugins.canOffer(l.id) && action != .observe
         let menu = Array(PluginRules.ranked(plugins.items,for:query).prefix(8))
-        var toolHint = action == .observe || plugins.building ? "" : PluginRules.instruction(menu,allowNew:allowNew)
+        var toolHint = !pluginsAllowed || action == .observe || plugins.building ? "" : PluginRules.instruction(menu,allowNew:allowNew)
         if !toolHint.isEmpty, let activeTool = plugins.item(plugins.active) {
             toolHint += "\nCurrently open: " + activeTool.current.title + ". You cannot see its controls. Ask for the learner’s prediction or observations. Do not assume results."
         }

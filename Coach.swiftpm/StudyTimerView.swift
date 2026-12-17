@@ -19,9 +19,9 @@ struct PromptTimerOffer: View {
                     choose(offer.id, start:true)
                 } label: {
                     Label("Start \(minutes) min timer",systemImage:"stopwatch")
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(StudyButton(primary:true))
                 Button("Skip") { choose(offer.id, start:false) }
-                    .buttonStyle(.bordered).accessibilityLabel("Skip optional timer")
+                    .buttonStyle(StudyButton()).accessibilityLabel("Skip optional timer")
             }
             .accessibilityHint("Optional pacing target. The stopwatch keeps running until you finish.")
         }
@@ -37,7 +37,7 @@ struct StudyTimerButton: View {
     @State private var show = false
     var body: some View {
         Button { show = true } label: {
-            Image(systemName:"stopwatch").frame(width:38,height:44)
+            Image(systemName:"stopwatch").deskIcon()
         }
         .accessibilityLabel("Study timer and marks")
         .sheet(isPresented:$show) {
@@ -58,7 +58,7 @@ private struct ElapsedStudyTime: View {
             VStack(alignment:.leading,spacing:2) {
                 Text(StudyTimer.display(elapsed))
                     .fontWeight(.semibold)
-                    .foregroundStyle(run.since == nil ? Color.secondary : Color.mint)
+                    .foregroundStyle(run.since == nil ? DeskTheme.muted : DeskTheme.accent)
                     .accessibilityLabel("Study timer " + run.status)
                     .accessibilityValue(StudyTimer.display(elapsed))
                 if let target = run.targetMinutes {
@@ -95,13 +95,13 @@ struct TimerStrip: View {
                                 Label(note.isEmpty ? "Mark "+fallback : "Mark",systemImage:"flag.fill")
                             }
                             .disabled(note.utf16.count > 60)
-                            .buttonStyle(.borderedProminent)
-                            Button("Pause") { s.changeTimer(.pause) }.buttonStyle(.bordered)
+                            .buttonStyle(StudyButton(primary:true))
+                            Button("Pause") { s.changeTimer(.pause) }.buttonStyle(StudyButton())
                         } else {
                             Text("Paused").foregroundStyle(.secondary)
-                            Button("Resume") { s.changeTimer(.resume) }.buttonStyle(.borderedProminent)
+                            Button("Resume") { s.changeTimer(.resume) }.buttonStyle(StudyButton(primary:true))
                         }
-                        Button("Finish") { s.changeTimer(.finish); note = "" }.buttonStyle(.bordered)
+                        Button("Finish") { s.changeTimer(.finish); note = "" }.buttonStyle(StudyButton())
                         if let last = run.marks.last {
                             Text(last.label+" · "+StudyTimer.display(run.split(run.marks.count-1)))
                                 .font(.caption).foregroundStyle(.secondary)
@@ -141,7 +141,7 @@ struct StudyTimerView: View {
                     TimerStrip(s:s)
                     if !run.marks.isEmpty { LapList(run:run) }
                 } else {
-                    Button("Start timer") { s.changeTimer(.start) }.buttonStyle(.borderedProminent)
+                    Button("Start timer") { s.changeTimer(.start) }.buttonStyle(StudyButton(primary:true))
                 }
             } header: { Text("This course") } footer: {
                 Text("Mark each question as you finish it. A mark shows the lap and total elapsed time. Pause for breaks, including when you close the app. Finish saves the session to history.")
@@ -174,6 +174,6 @@ struct StudyTimerView: View {
                 }
             }
         }
-        .navigationTitle("Study timer").navigationBarTitleDisplayMode(.inline)
+        .studyList().navigationTitle("Study timer").navigationBarTitleDisplayMode(.inline)
     }
 }

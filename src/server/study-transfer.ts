@@ -97,6 +97,8 @@ const lesson = z
 		page: index,
 		pages: z.array(sheet),
 		entries: z.array(entry),
+        draftPhotos:taggedPages.optional(),
+        savedPhotoDrafts:z.array(taggedPages).optional(),
 		course: z
 			.looseObject({ uec:progress.optional(), timer:timerSchema.optional(), settings, sources: z.array(source), exams: z.array(exam), route: names, quiet: flag })
 			.optional(),
@@ -203,6 +205,7 @@ export function receive(current: Ledger, input: unknown, includeTools = false) {
 	db.active = b.active;
 	db.tone = b.prefs.personality;
 	db.model = current.model;
+    db.pluginSuggestions = current.pluginSuggestions;
 	db.tools = tools;
 	db.transfer = { head: b.revision, parents: b.ancestors ?? [], original: b };
 	db.courses = b.lessons.map((l) => {
@@ -324,7 +327,13 @@ export function transfer(db: Ledger, includeTools = false) {
         const active=c.uec?.directive;
         const changed=active && (!o?.uec?.directive || active.unit!==o.uec.directive.unit ||
             active.task!==o.uec.directive.task);
-        const pages=l&&(newRound||changed)?[...l.pages,...(l.thoughts?[{id:id(head+lid+"draft"),ink:"",typed:l.thoughts}]:[]),
+        // Keep unsubmitted iPad work private and recoverable. A task advanced on the
+        // phone must not inherit the old attachments on the next iPad submission.
+        const parkDraft = l?.draftPhotos?.length && l.entries.length!==c.history.length
+            ? {draftPhotos:undefined,savedPhotoDrafts:[...(l.savedPhotoDrafts??[]),l.draftPhotos]} : {};
+        const referenceChanged = c.uec && o?.uec && !active &&
+            (o.uec.directive || o.uec.index!==c.uec.index || (!!o.uec.oral && !round));
+        const pages=l&&(newRound||changed||referenceChanged)?[...l.pages,...(l.thoughts?[{id:id(head+lid+"draft"),ink:"",typed:l.thoughts}]:[]),
             {id:id(head+lid+"board"),ink:"",typed:""}]:undefined;
 		if (c.deadline) deadlines[lid] = c.deadline;
 		const exams = c.exams.map((e, i) => {
@@ -377,6 +386,7 @@ export function transfer(db: Ledger, includeTools = false) {
 			thoughts: "",
 			confidence: "Unrated",
 			...l,
+            ...parkDraft,
             ...(pages?{page:pages.length-1,pages,thoughts:""}:{}),
             ...(changed && !round ? {phase:"Learn",focus:units.get(active.unit)!.title,confidence:"Unrated"} : {}),
 			id: lid,

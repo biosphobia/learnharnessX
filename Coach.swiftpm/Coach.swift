@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
     @StateObject private var session = Session()
     var body:some Scene {
         WindowGroup { Desk(s:session,pad:session.pad,voice:session.voice,account:session.account,hub:session.plugins)
-            .preferredColorScheme(.dark).tint(.mint) }
+            .preferredColorScheme(.dark).tint(DeskTheme.accent) }
     }
 }
-enum Panel:String,Identifiable { case handoff, settings, notebooks, history, reader, typing, lab, plugins, study, math; var id:String { rawValue } }
-let slate = Color(red:0.055,green:0.10,blue:0.12)
+enum Panel:String,Identifiable { case progress, handoff, settings, notebooks, history, reader, typing, lab, plugins, study, math; var id:String { rawValue } }
+let slate = DeskTheme.background
 struct Desk:View {
     @ObservedObject var s:Session
     @ObservedObject var pad:Pad
@@ -22,48 +22,52 @@ struct Desk:View {
     @State private var panel:Panel?
     @State private var collapsed = false
     @State private var focus = false
+    @State private var diagnosticQuestion = 0
     @State private var confirmClear = false
-    @FocusState private var editing:Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private enum Editor:Hashable { case goal, response }
+    @FocusState private var editing:Editor?
+    var compact: Bool { sizeClass == .compact }
+    var toolsAvailable: Bool { s.pluginsAllowed }
+    var transition: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
     var body:some View {
         VStack(spacing:0) {
             if !focus { header; Divider() }
             if s.course.timer?.active != nil {
                 TimerStrip(s:s).id(s.lesson.id).padding(.horizontal,14).padding(.vertical,4)
             }
-            ZStack {
-                Paper(style:s.book.prefs.paper)
-                Blackboard(pad:pad,pencilOnly:s.book.prefs.pencilOnly)
-                VStack(spacing:8) {
-                    if !focus && !s.sheet.typed.isEmpty {
-                        Button { panel = .typing } label:{
-                            Text(s.sheet.typed).font(.system(.body,design:.monospaced)).lineLimit(4)
-                                .frame(maxWidth:.infinity,alignment:.leading).padding(12).background(.thinMaterial,in:RoundedRectangle(cornerRadius:14))
-                        }.foregroundStyle(.white)
-                    }
-                    Spacer()
-                    if !focus { feedback }
-                    tools
-                }.padding(12)
-            }.clipped().overlay(alignment:.topTrailing) {
-                if let item = hub.item(hub.active), !focus, s.course.uec?.oral == nil {
-                    GeometryReader { proxy in
-                        ToolPane(hub:hub,item:item,expanded:$expanded) {
-                            hub.resetDraft()
-                            hub.editing = item.id
-                            panel = .plugins
-                        }
-                        .frame(width:expanded ? proxy.size.width : min(445,proxy.size.width-16),
-                               height:expanded ? proxy.size.height : min(490,proxy.size.height*0.60))
-                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
+            GeometryReader { area in
+                // On wide iPads the problem stays visible next to the working.
+                // Keep the same PKCanvasView when moving or hiding Coach.
+                let beside = area.size.width >= 1000 && !collapsed && !focus
+                HStack(spacing: 0) {
+                    board(showCard: !beside && !focus, short: area.size.height < 440)
+                    if beside {
+                        feedback(side: true, short: false)
+                            .frame(width: min(420, area.size.width * 0.36))
+                            .padding(.trailing, 12).padding(.vertical, 12)
+                            .transition(.opacity)
                     }
                 }
             }
             if !focus { footer }
         }
         .background(slate)
+        .toolbar {
+            ToolbarItemGroup(placement:.keyboard) {
+                Spacer()
+                Button("Done") { editing = nil }
+            }
+        }
         .sheet(item:$panel) { item in
             switch item {
-            case .handoff: NavigationStack { HandoffView(s:s) }
+            case .progress: NavigationStack {
+                StudyProgressView(s:s).toolbar { Button("Done") { panel = nil } }
+            }
+            case .handoff: NavigationStack {
+                HandoffView(s:s).toolbar { Button("Done") { panel = nil } }
+            }
             case .settings: PreferencesView(s:s,account:account,voice:voice)
             case .notebooks: Lessons(s:s)
             case .history: History(s:s)
@@ -79,6 +83,7 @@ struct Desk:View {
             Button("Add page") { s.page(s.lesson.pages.count) }
             Button("Cancel",role:.cancel) {}
         } message: { Text("Your current work will stay in this notebook.") }
+        .onChange(of:s.lesson.id) { _,_ in diagnosticQuestion = 0 }
         .onChange(of:s.book.prefs.live) { _,on in if !on { s.disableLive() } }
         .onChange(of:phase) { _,value in
             if value == .background { s.stop(); s.flush(); s.sync() }
@@ -86,68 +91,162 @@ struct Desk:View {
         }
         .task {
             while !Task.isCancelled {
-                if phase == .active && panel == nil && !editing && !s.storage.blocked && !s.voice.listening { s.sync() }
+                if phase == .active && panel == nil && editing == nil && !s.storage.blocked && !s.voice.listening { s.sync() }
                 try? await Task.sleep(for:.seconds(25))
             }
         }
     }
-    var header:some View {
-        HStack(spacing:14) {
-            Button { panel = .notebooks } label:{ Image(systemName:"sidebar.left").frame(width:38,height:44) }.accessibilityLabel("Lessons")
-            VStack(alignment:.leading,spacing:3) {
-                Text(s.lesson.phase.rawValue.uppercased()).font(.caption2.bold()).tracking(1.6).foregroundStyle(.mint)
-                TextField("What do you want to understand?",text:$s.lesson.goal)
-                    .font(.headline).focused($editing).onSubmit { begin() }
+    func board(showCard: Bool, short: Bool) -> some View {
+        ZStack {
+            Paper(style:s.book.prefs.paper)
+            Blackboard(pad:pad,pencilOnly:s.book.prefs.pencilOnly)
+            VStack(spacing:10) {
+                if !focus && !s.sheet.typed.isEmpty && !short {
+                    Button { panel = .typing } label:{
+                        HStack {
+                            Image(systemName:"keyboard").foregroundStyle(DeskTheme.accent)
+                            Text(s.sheet.typed).font(.system(.body,design:.monospaced)).lineLimit(3)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                        }.padding(12).deskSurface(radius:14)
+                    }.foregroundStyle(DeskTheme.text)
+                }
+                Spacer(minLength:0)
+                if showCard { feedback(side:false,short:short) }
+                tools
+            }.padding(10)
+        }.clipped().overlay(alignment:.topTrailing) {
+            if let item = hub.item(hub.active), !focus, toolsAvailable {
+                GeometryReader { proxy in
+                    ToolPane(hub:hub,item:item,expanded:$expanded) {
+                        hub.resetDraft()
+                        hub.editing = item.id
+                        panel = .plugins
+                    }
+                    .frame(width:expanded ? proxy.size.width : max(1,min(445,proxy.size.width-16)),
+                           height:expanded ? proxy.size.height : min(490,proxy.size.height*0.60))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
+                }
             }
-            if s.lesson.entries.isEmpty {
-                Button("Begin") { begin() }.buttonStyle(.borderedProminent).disabled(s.busy)
-            }
-            if s.course.uec == nil && s.lesson.isFromAndroid && s.lesson.entries.last?.androidKind != nil {
-                Button("Continue") { if account.credential == nil { panel = .settings } else { s.send(.resume) } }.buttonStyle(.borderedProminent).disabled(s.busy)
-            }
-            if s.course.uec?.oral == nil {
-                Toggle(isOn:$s.book.prefs.live) { Label("Live",systemImage:"waveform.path.ecg") }.toggleStyle(.button)
-            }
-            Button { s.book.prefs.readAloud.toggle(); if !s.book.prefs.readAloud { s.interrupt() } } label:{
-                Image(systemName:s.book.prefs.readAloud ? "speaker.wave.2.fill" : "speaker.slash").frame(width:36,height:44)
-            }.accessibilityLabel("Read aloud")
-            StudyTimerButton(s:s)
-            Button { panel = .handoff } label:{ Image(systemName:"arrow.left.arrow.right").frame(width:36,height:44) }.accessibilityLabel("Sync")
-            Button { panel = .settings } label:{ Image(systemName:"gearshape").frame(width:36,height:44) }.accessibilityLabel("Settings")
-        }.padding(.horizontal,16).padding(.vertical,8).background(.black.opacity(0.18))
+        }
     }
-    func begin() { editing = false; if account.credential == nil { panel = .settings } else { s.send(.start) } }
-    var feedback:some View {
-        VStack(alignment:.leading,spacing:8) {
-            if !s.alert.isEmpty || !voice.warning.isEmpty {
-                Button { s.alert = ""; voice.warning = "" } label:{
-                    Label(s.alert.isEmpty ? voice.warning : s.alert,systemImage:"xmark.circle").foregroundStyle(.orange)
-                }
+    var header:some View {
+        HStack(spacing:compact ? 3 : 10) {
+            Button { panel = .notebooks } label:{ Image(systemName:"sidebar.left").deskIcon() }
+                .accessibilityLabel("Lessons")
+            VStack(alignment:.leading,spacing:2) {
+                Text(s.lesson.phase.rawValue.uppercased()).font(.caption2.bold())
+                    .tracking(1.5).foregroundStyle(DeskTheme.accent).lineLimit(1)
+                TextField("Your learning goal",text:$s.lesson.goal)
+                    .font(.headline).focused($editing,equals:.goal).submitLabel(.go).onSubmit { begin() }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if s.lesson.entries.isEmpty {
+                Button("Begin") { begin() }.buttonStyle(StudyButton(primary:true)).disabled(s.busy)
+            } else if s.course.uec == nil && s.lesson.isFromAndroid && s.lesson.entries.last?.androidKind != nil {
+                Button("Continue") { if account.credential == nil { panel = .settings } else { s.send(.resume) } }
+                    .buttonStyle(StudyButton(primary:true)).disabled(s.busy)
             }
-            if !voice.transcript.isEmpty { Text(voice.transcript).italic().lineLimit(3) }
-            HStack {
-                Image(systemName:"sparkle").foregroundStyle(.mint)
-                if let r = s.course.uec?.oral {
-                    Text("口頭試問 · \(r.stage) \(r.step+1)/3").font(.headline)
-                } else { Text("Coach").font(.headline) }
-                if s.busy { ProgressView().controlSize(.small); Button("Stop") { s.stop() } }
-                if voice.speaking { Button("Interrupt") { s.interrupt() } }
-                Spacer()
+            StudyTimerButton(s:s)
+            if compact {
+                Menu {
+                    if s.course.uec?.oral == nil { Toggle("Live feedback",isOn:$s.book.prefs.live) }
+                    Button(s.book.prefs.readAloud ? "Mute Coach" : "Read aloud") { toggleAudio() }
+                    Button("Switch devices") { panel = .handoff }
+                    Button("Settings") { panel = .settings }
+                } label: { Image(systemName:"slider.horizontal.3").deskIcon() }
+                .accessibilityLabel("Study controls")
+            } else {
                 if s.course.uec?.oral == nil {
-                    Button { panel = .plugins } label:{ Image(systemName:"puzzlepiece.extension").frame(width:36,height:36) }.accessibilityLabel("Plugins")
+                    Toggle(isOn:$s.book.prefs.live) {
+                        Label("Live",systemImage:"waveform.path.ecg").frame(minHeight:30)
+                    }.toggleStyle(.button).accessibilityLabel("Live feedback")
                 }
-                Button("Study") { panel = .study }
-                Button("History") { panel = .history }
+                Button { toggleAudio() } label:{
+                    Image(systemName:s.book.prefs.readAloud ? "speaker.wave.2.fill" : "speaker.slash").deskIcon()
+                }.accessibilityLabel("Read aloud").accessibilityValue(s.book.prefs.readAloud ? "On" : "Off")
+                Divider().frame(height:24)
+                Button { panel = .handoff } label:{ Image(systemName:"arrow.left.arrow.right").deskIcon() }
+                    .accessibilityLabel("Sync")
+                Button { panel = .settings } label:{ Image(systemName:"gearshape").deskIcon() }.accessibilityLabel("Settings")
+            }
+        }.padding(.horizontal,compact ? 6 : 14).padding(.vertical,8).background(DeskTheme.panel)
+    }
+    func toggleAudio() {
+        s.book.prefs.readAloud.toggle()
+        if !s.book.prefs.readAloud { s.interrupt() }
+    }
+    func begin() { editing = nil; if account.credential == nil { panel = .settings } else { s.send(.start) } }
+    func feedback(side: Bool, short: Bool) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack(spacing:5) {
+                Image(systemName:"sparkles").foregroundStyle(DeskTheme.accent)
+                Text(s.course.uec?.oral == nil ? "Coach" : "口頭試問").font(.headline)
+                if s.busy { ProgressView().controlSize(.small); Button("Stop") { s.stop() } }
+                if voice.speaking { Button("Mute") { s.interrupt() } }
+                Spacer(minLength:0)
+                if !side && !compact && !short { shortcuts }
                 if s.lesson.entries.contains(where:{$0.coach}) || !s.streaming.isEmpty {
-                    Button { editing = false; panel = .reader } label:{
-                        Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:38,height:38)
+                    Button { editing = nil; panel = .reader } label:{
+                        Image(systemName:"arrow.up.left.and.arrow.down.right").deskIcon()
                     }.accessibilityLabel("Read full Coach message")
                 }
-                Button { collapsed.toggle() } label:{ Image(systemName:collapsed ? "chevron.up" : "chevron.down").frame(width:38,height:30) }
+                Button {
+                    if short && editing == nil { panel = .reader }
+                    editing = nil
+                    withAnimation(transition) { collapsed = short ? false : !collapsed }
+                } label: {
+                    Image(systemName:collapsed || short ? "chevron.up" : "chevron.down").deskIcon()
+                }.accessibilityLabel(collapsed || short ? "Show Coach" : "Collapse Coach")
+            }
+            if side || (compact && !short && !collapsed) { shortcuts }
+            if !s.alert.isEmpty || !voice.warning.isEmpty {
+                Button { s.alert = ""; voice.warning = "" } label:{
+                    Label(s.alert.isEmpty ? voice.warning : s.alert,systemImage:"xmark.circle")
+                        .font(.subheadline).foregroundStyle(.orange).multilineTextAlignment(.leading)
+                }
+            }
+            if !voice.transcript.isEmpty { Text(voice.transcript).italic().lineLimit(2) }
+            if !collapsed && !short {
+                if side {
+                    Divider()
+                    ScrollView {
+                        coachContent(side:true).padding(.vertical,8)
+                    }.frame(maxHeight:.infinity).scrollDismissesKeyboard(.interactively)
+                } else {
+                    ViewThatFits(in:.vertical) {
+                        coachContent(side:false).fixedSize(horizontal:false,vertical:true)
+                        ScrollView { coachContent(side:true) }
+                    }.frame(maxHeight:300)
+                }
+            }
+        }
+        .padding(.horizontal,compact ? 10 : 16).padding(.top,5).padding(.bottom,collapsed || short ? 5 : 12)
+        .deskSurface(radius:20).frame(maxWidth:820)
+    }
+    var shortcuts: some View {
+        HStack(spacing:4) {
+            Button { panel = .study } label:{ Label("Study",systemImage:"book").frame(minHeight:44) }
+            if s.course.uec?.oral == nil {
+                Button { panel = .progress } label:{ Image(systemName:"chart.bar.fill").deskIcon() }
+                    .accessibilityLabel("Progress and daily log")
+                if toolsAvailable {
+                    Button { panel = .plugins } label:{ Image(systemName:"puzzlepiece.extension").deskIcon() }
+                        .accessibilityLabel("Plugins")
+                }
+            }
+            Button { panel = .history } label:{ Label("History",systemImage:"clock.arrow.circlepath").frame(minHeight:44) }
+        }.font(.subheadline.weight(.medium))
+    }
+    func coachContent(side:Bool) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            if let r = s.course.uec?.oral {
+                Text("\(r.stage) · \(r.step+1) of 3").font(.subheadline.bold()).foregroundStyle(DeskTheme.accent)
+            } else if s.independent || s.lesson.exercise?.review == true {
+                Text(s.independent ? "Independent practice" : "Recall")
+                    .font(.caption.weight(.semibold)).foregroundStyle(DeskTheme.accent)
             }
             if hub.building {
                 HStack { ProgressView(); Text(hub.status); Spacer(); Button("Cancel") { hub.cancel() } }
-            } else if let offer = hub.offer, offer.lesson == s.lesson.id {
+            } else if let offer = hub.offer, offer.lesson == s.lesson.id, toolsAvailable {
                 VStack(alignment:.leading,spacing:5) {
                     Text(offer.why).lineLimit(3).font(.subheadline)
                     HStack {
@@ -159,18 +258,18 @@ struct Desk:View {
                         Button("Dismiss") { hub.decline() }
                     }
                 }
-            } else if !hub.notice.isEmpty {
+            } else if !hub.notice.isEmpty && toolsAvailable {
                 Button { panel = .plugins } label: { Text(hub.notice).lineLimit(2).foregroundStyle(.orange) }
             }
-            if !collapsed {
+            Group {
                 if let r = s.course.uec?.oral {
                     Text(r.step == 0 && s.lesson.exercise?.review == true ? "Answer the new 再挑戦 prompt in Japanese. Open History for the full text." : "Speak in Japanese. Stop the mic and review your words before Check.").font(.caption)
                 }
                 let last = s.lesson.entries.last(where:{$0.coach})
                 if s.streaming.isEmpty {
                     CoachExcerpt(value:last?.text ?? "Set a goal above. Sketch freely, then tap Check when you want feedback.",
-                                 diagnostic:s.course.uec?.diagnostic == true) {
-                        editing = false
+                                 diagnostic:s.course.uec?.diagnostic == true,fullHeight:side,index:$diagnosticQuestion) {
+                        editing = nil
                         panel = .reader
                     }.id(last?.id)
                     PromptTimerOffer(s:s)
@@ -180,70 +279,92 @@ struct Desk:View {
                     }.defaultScrollAnchor(.bottom).frame(maxHeight:142)
                 }
                 if let u = s.course.uec, !u.diagnostic, u.oral == nil, !s.independent {
-                    Button("Coach, choose next") { editing = false; s.send(.daily) }
-                        .disabled(s.busy)
+                    Button("Coach, choose next") { editing = nil; s.send(.daily) }
+                        .buttonStyle(StudyButton()).disabled(s.busy || s.lesson.hasPhotoDraft)
                 }
             }
-        }.padding(.horizontal,16).padding(.vertical,10).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:18))
-        .overlay(RoundedRectangle(cornerRadius:18).stroke(.mint.opacity(0.15)))
-        .frame(maxWidth:820)
+        }
     }
     var tools:some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:5) {
-                ForEach(Tool.allCases,id:\.self) { t in
-                    Button { pad.tool = t } label:{
-                        Image(systemName:t.rawValue).frame(width:40,height:42)
-                            .background(pad.tool == t ? Color.mint.opacity(0.22) : .clear,in:RoundedRectangle(cornerRadius:10))
+        HStack(spacing:4) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:2) {
+                    ForEach(Tool.allCases,id:\.self) { t in
+                        Button { pad.tool = t } label:{
+                            Image(systemName:t.rawValue).deskIcon()
+                                .background(pad.tool == t ? DeskTheme.accent.opacity(0.2) : .clear,in:RoundedRectangle(cornerRadius:10))
+                        }
+                        .accessibilityLabel(t == .pen ? "Pen" : t == .erase ? "Eraser" : t == .marker ? "Highlighter" : "Select ink")
+                        .accessibilityAddTraits(pad.tool == t ? .isSelected : [])
                     }
+                    Divider().frame(height:24)
+                    ForEach(Pad.colors.indices,id:\.self) { i in
+                        Button { pad.color = i; if pad.tool == .erase || pad.tool == .select { pad.tool = .pen } } label:{
+                            Circle().fill(Color(uiColor:Pad.colors[i])).frame(width:17,height:17)
+                                .padding(5).overlay(Circle().stroke(DeskTheme.text.opacity(pad.color == i ? 0.9 : 0),lineWidth:2))
+                                .frame(width:44,height:44).contentShape(Rectangle())
+                        }.accessibilityLabel("Ink \(i+1)").accessibilityAddTraits(pad.color == i ? .isSelected : [])
+                    }
+                    Divider().frame(height:24)
+                    Button { pad.view.undoManager?.undo() } label:{ Image(systemName:"arrow.uturn.backward").deskIcon() }.accessibilityLabel("Undo")
+                    Button { pad.view.undoManager?.redo() } label:{ Image(systemName:"arrow.uturn.forward").deskIcon() }.accessibilityLabel("Redo")
+                    Button { panel = .typing } label:{ Image(systemName:"keyboard").deskIcon() }.accessibilityLabel("Typed work")
+                    Menu {
+                        ForEach(s.lesson.pages.indices,id:\.self) { i in Button("Page \(i+1)") { s.page(i) } }
+                        Button("New page") { s.page(s.lesson.pages.count) }
+                    } label:{
+                        Text("\(s.lesson.page+1) / \(s.lesson.pages.count)").monospacedDigit().frame(minWidth:48,minHeight:44)
+                    }.accessibilityLabel("Switch page").accessibilityValue("Page \(s.lesson.page+1) of \(s.lesson.pages.count)")
+                    Button { confirmClear = true } label:{ Image(systemName:"plus.square").deskIcon() }.accessibilityLabel("Add a page")
                 }
-                ForEach(Pad.colors.indices,id:\.self) { i in
-                    Button { pad.color = i; if pad.tool == .erase || pad.tool == .select { pad.tool = .pen } } label:{
-                        Circle().fill(Color(uiColor:Pad.colors[i])).frame(width:17,height:17)
-                            .padding(5).overlay(Circle().stroke(.white.opacity(pad.color == i ? 0.8 : 0))).frame(width:31,height:42)
-                    }.accessibilityLabel("Ink \(i+1)")
-                }
-                Divider().frame(height:25)
-                Button { pad.view.undoManager?.undo() } label:{ Image(systemName:"arrow.uturn.backward").frame(width:38,height:42) }
-                Button { pad.view.undoManager?.redo() } label:{ Image(systemName:"arrow.uturn.forward").frame(width:38,height:42) }
-                Button { panel = .typing } label:{ Image(systemName:"keyboard").frame(width:40,height:42) }
-                Menu {
-                    ForEach(s.lesson.pages.indices,id:\.self) { i in Button("Page \(i+1)") { s.page(i) } }
-                    Button("New page") { s.page(s.lesson.pages.count) }
-                } label:{ Text("\(s.lesson.page+1) / \(s.lesson.pages.count)").monospacedDigit().frame(height:42) }
-                Button { confirmClear = true } label:{ Image(systemName:"plus.square").frame(width:40,height:42) }
-                Button { focus.toggle() } label:{ Image(systemName:focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").frame(width:40,height:42) }
-            }.padding(.horizontal,8).padding(.vertical,4)
-        }.frame(maxWidth:740).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+            }.frame(height:44)
+            Divider().frame(height:24)
+            Button {
+                editing = nil
+                withAnimation(transition) { focus.toggle() }
+            } label:{
+                Image(systemName:focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").deskIcon()
+            }.accessibilityLabel(focus ? "Return to Coach" : "Focus on the Blackboard")
+        }
+        .padding(5).frame(maxWidth:740).deskSurface()
     }
     var footer:some View {
         let oral = s.course.uec?.oral != nil
-        return HStack(spacing:10) {
+        return HStack(spacing:compact ? 3 : 9) {
             Button {
                 if voice.listening { s.stopMic() } else { Task { await voice.enable(japanese:oral) } }
-            } label:{ Image(systemName:voice.listening ? "mic.fill" : "mic.slash").frame(width:42,height:44).foregroundStyle(voice.listening ? .orange : .mint) }
+            } label:{ Image(systemName:voice.listening ? "mic.fill" : "mic.slash").deskIcon().foregroundStyle(voice.listening ? Color.orange : DeskTheme.accent) }
             .accessibilityLabel(voice.listening ? "Stop listening" : "Think aloud")
             .disabled((oral || s.course.uec != nil) && s.busy)
             PhotoButton(photos:$s.lesson.draftPhotos).id(s.lesson.id).disabled(s.busy)
             TextField(oral ? "日本語で説明してください…" : "Your reasoning or a question…",text:$s.lesson.thoughts,axis:.vertical)
-                .focused($editing).lineLimit(1...3).textFieldStyle(.roundedBorder)
+                .focused($editing,equals:.response).lineLimit(1...3).textFieldStyle(.plain)
+                .padding(.horizontal,12).padding(.vertical,8).frame(minHeight:44)
+                .deskSurface(radius:12,color:DeskTheme.background)
             if !oral {
                 Menu {
                     Picker("Confidence",selection:$s.lesson.confidence) {
                         ForEach(["Unrated","Guessing","Unsure","Confident"],id:\.self) { Text($0) }
                     }
-                    Button("Ask a side question") { s.send(.ask) }
-                    Button("Small hint") { s.send(.hint) }
-                    Button("Plugins") { panel = .plugins }
+                    if !s.independent && s.course.uec?.diagnostic != true {
+                        Button("Ask a side question") { s.send(.ask) }
+                        Button("Small hint") { s.send(.hint) }
+                    }
+                    if toolsAvailable { Button("Plugins") { panel = .plugins } }
                     Button("Study plan") { panel = .study }
                     Button("Math check") { panel = .math }
                     Button("Offline motion lab") { panel = .lab }
-                    Button(s.course.uec == nil ? "Next practice problem" : "Coach, choose next") { s.send(.next) }
-                } label:{ Image(systemName:"ellipsis.circle").frame(width:36,height:44) }
-                Button("Ask") { editing = false; s.send(.ask) }.buttonStyle(.bordered)
+                    if !s.independent && s.course.uec?.diagnostic != true {
+                        Button(s.course.uec == nil ? "Next practice problem" : "Coach, choose next") { s.send(.next) }
+                    }
+                } label:{ Image(systemName:"ellipsis.circle").deskIcon() }.accessibilityLabel("More study actions")
+                if !compact && !s.independent && s.course.uec?.diagnostic != true {
+                    Button("Ask") { editing = nil; s.send(.ask) }.buttonStyle(StudyButton())
+                }
             }
-            Button("Check") { editing = false; s.send(.answer) }.buttonStyle(.borderedProminent).disabled(oral && s.busy)
-        }.padding(.horizontal,14).padding(.vertical,9).background(.black.opacity(0.22))
+            Button("Check") { editing = nil; s.send(.answer) }.buttonStyle(StudyButton(primary:true)).disabled(oral && s.busy)
+        }.padding(.horizontal,compact ? 6 : 14).padding(.vertical,9).background(DeskTheme.panel)
+        .overlay(alignment:.top) { Rectangle().fill(DeskTheme.line).frame(height:0.6) }
     }
 }
 struct TypePad:View {
@@ -258,6 +379,7 @@ struct TypePad:View {
                     } }
                 }
                 TextEditor(text:$s.sheet.typed).font(.system(.title3,design:.monospaced))
+                    .scrollContentBackground(.hidden).padding(10).deskSurface()
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .onChange(of:s.sheet.typed) { _,_ in s.boardEdited() }
                 ScrollView {
@@ -265,7 +387,7 @@ struct TypePad:View {
                 }.frame(maxHeight:154)
                 if s.course.timer?.active == nil { PromptTimerOffer(s:s) }
                 else { TimerStrip(s:s) }
-            }.padding().navigationTitle("Typed work").toolbar { Button("Done") { dismiss() } }
+            }.padding().background(DeskTheme.background).navigationTitle("Typed work").toolbar { Button("Done") { dismiss() } }
         }
     }
 }

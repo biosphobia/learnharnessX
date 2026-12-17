@@ -25,7 +25,7 @@ struct StudyProgressView: View {
                 ProgressEvidence(data: data)
                 ProgressActivity(data: data)
                 ProgressJournal(data: data)
-            }
+            }.studyList()
         }
         .navigationTitle("Your progress").navigationBarTitleDisplayMode(.inline)
     }
@@ -62,7 +62,7 @@ private struct ProgressHighlights: View {
                 }.monospacedDigit()
                 Text(headline).font(.subheadline)
                 if data.span != .today { StudyBars(days: data.chart) }
-            }.padding(.vertical, 4)
+            }.padding(.vertical, 8).listRowBackground(DeskTheme.panel)
             if let p = data.previous {
                 let change = c.seconds - p.seconds
                 let sign = change == 0 ? "" : (change > 0 ? "+" : "−")
@@ -89,7 +89,7 @@ private struct StudyBars: View {
                     let count = day.counts
                     let height = max(4, 72 * CGFloat(count.seconds) / CGFloat(peak))
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(count.studied ? Color.teal : Color.secondary.opacity(0.18))
+                        .fill(count.studied ? DeskTheme.accent : Color.secondary.opacity(0.18))
                         .frame(maxWidth: .infinity)
                         .frame(height: height)
                         .accessibilityElement()
@@ -159,7 +159,7 @@ private struct ProgressRate: View {
             } else {
                 let percent = wins * 100 / checks
                 LabeledContent(label, value: "\(wins) / \(checks) · \(percent)%")
-                ProgressView(value: Double(wins), total: Double(checks)).tint(.teal)
+                ProgressView(value: Double(wins), total: Double(checks)).tint(DeskTheme.accent)
                 if let prior {
                     let delta = percent - prior
                     Text("Previously \(prior)% · \(delta > 0 ? "+" : "")\(delta) percentage points")
@@ -259,7 +259,7 @@ private struct ProgressDay: View {
                     }
                 }
             }
-        }.navigationTitle(day.date.formatted(date: .abbreviated, time: .omitted))
+        }.studyList().navigationTitle(day.date.formatted(date: .abbreviated, time: .omitted))
     }
 
     @ViewBuilder private func detail(_ kind: StudyProgress.Event.Kind) -> some View {

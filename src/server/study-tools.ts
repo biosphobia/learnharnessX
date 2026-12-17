@@ -49,6 +49,15 @@ export function mergeTools(saved: StudyTool[], incoming: unknown) {
 	}
 	return all;
 }
+// Some completions add one JS fence around the source. Accept only a
+// complete enclosure, then run the same size, delimiter and syntax checks.
+function sourceText(text: string) {
+	const body = text.trim();
+	const lines = body.split("\n");
+	if (lines.length > 2 && /^```(js|javascript)?$/i.test(lines[0]!.trim()) && lines.at(-1) === "```")
+		return lines.slice(1, -1).join("\n").trim();
+	return body;
+}
 export async function changeTools(
 	db: Ledger,
 	body: unknown,
@@ -78,7 +87,7 @@ export async function changeTools(
 			);
 			if (existing) return existing.id;
 		}
-		const raw = (await complete(assets.builder, JSON.stringify({ prompt, previous: old?.current.code }))).trim();
+		const raw = (await complete(assets.builder, JSON.stringify({ prompt, previous: old?.current.code }))).replace(/\r\n?/g, "\n").trim();
 		const split = raw.indexOf("\n");
 		if (split < 0) throw Error("Missing plugin code. Retry.");
 		let info;
@@ -87,7 +96,7 @@ export async function changeTools(
 		} catch {
 			throw Error("Invalid plugin description. Retry.");
 		}
-		current = version.parse({ ...info, prompt, date: Date.now() / 1000 - 978307200, code: raw.slice(split).trim() });
+		current = version.parse({ ...info, prompt, date: Date.now() / 1000 - 978307200, code: sourceText(raw.slice(split)) });
 	} else if (mode !== "restore") throw Error("Select a plugin.");
 	if (!current) throw Error("No earlier version.");
 	syntax(current.code);

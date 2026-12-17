@@ -11,6 +11,9 @@ if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
  assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
  assert.equal(next.courses[3].uec.directive.unit,"P2");
+ const copied=transfer(next).book.lessons[3];
+ assert.equal(copied.draftPhotos,undefined);
+ assert.equal(copied.savedPhotoDrafts[0][0].tag,"Earlier algebra");
  assert.equal(next.courses[3].history.at(-1).timerChoice,"dismissed");
  assert.equal(next.courses[3].history.at(-1).atMs,1797371523250);
  assert.equal(next.courses[1].timer.runs[0].targetMinutes,8);

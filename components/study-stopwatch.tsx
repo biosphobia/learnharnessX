@@ -1,4 +1,5 @@
 "use client";
+import {Timer} from "lucide-react";
 import {useState,useEffect} from "react";
 import {current,duration,type StudyTimer} from "../src/core/android-study/stopwatch";
 
@@ -33,7 +34,7 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
   <style>{`
   .study .chrono{border-block:1px solid #28454e;margin:6px 0;color:#e5faf8;font-variant-numeric:tabular-nums}
   @media (min-height:690px){.study .timing:not(:has(details[open])){position:sticky;top:0;z-index:1;background:#0e1a1f}
-  .study nav~.timing:not(:has(details[open])){top:59px}}
+  .study .chrono.timing:not(:has(details[open])){top:0;background:var(--base);z-index:3}}
   .study .chrono details{margin:0;padding:0;border:none;background:none}
   .study .chrono summary{padding:10px 0}
   .study .chrono summary span{float:right;color:#bad9da}
@@ -62,7 +63,7 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
    {ix>0&&<small>Last mark · {active.marks.at(-1)?.label} · +{time(active.marks[ix-1]!.elapsed-(active.marks[ix-2]?.elapsed??0))}</small>}
   </>}
   <details key={active?"history":"start"}>
-   <summary>{active?"Marks & history":"Study timer"} <span>{runs.length?time(total)+" total":"Optional"}</span></summary>
+   <summary>{!active&&<Timer size={17} aria-hidden/>}{active?"Marks & history":"Study timer"} <span>{runs.length?time(total)+" total":"Optional"}</span></summary>
    {!active&&button("Start timer","start",true)}
    <p>Mark each finished question. Coach can see your last three sessions and recent marks. Pauses don’t count. This timer is separate from recorded study time and mock limits.</p>
    {runs.slice().reverse().map(r=><div className="log" key={r.id}>
