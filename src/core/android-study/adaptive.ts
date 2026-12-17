@@ -1,4 +1,5 @@
 import { z } from "zod";
+import {suggestion} from "./stopwatch.ts";
 import type { Ledger, Course } from "./engine.ts";
 import type { UECProgress } from "./uec.ts";
 import data from "./uec.json" with {type:"json"};
@@ -36,6 +37,7 @@ export function recordUnits(u:UECProgress, checks:unknown, helped:boolean, at:nu
    prev.passes+Number(at-prev.at>=day && japanDay(at)!==japanDay(prev.at));
   (u.coverage??={})[unit]={result,evidence,passes,at};
  }
+ return seen;
 }
 
 export function pace(db:Ledger, now:number, c=db.courses[db.active]!) {
@@ -91,11 +93,16 @@ export function routeContext(db:Ledger, now:number, choosing:boolean) {
  };
 }
 
-export function choose(c:Course,raw:unknown,now:number) {
+export function choose(c:Course,raw:unknown,now:number,requestedAt=now) {
  const u=c.uec!;
  if(!u.checked.includes(0)||c.quiet||u.oral)throw Error("Finish the current independent attempt first.");
- const next=z.object({directive}).parse(raw).directive;
+ const {directive:next,timerMinutes}=z.object({directive,timerMinutes:z.unknown().optional()}).parse(raw);
  u.directive=next;
  c.exercise={start:now,review:!!u.coverage?.[next.unit]?.passes,help:false,targets:[],method:"Coach · "+next.unit};
- c.history.push({speaker:"You",text:"Coach, choose next"},{speaker:"Coach",text:next.task});
+ const activity="Coach, choose next";
+ c.history.push(
+  {speaker:"You",origin:"action",atMs:requestedAt,activity,text:activity},
+  {speaker:"Coach",origin:"coach",atMs:now,activity,text:next.task,studyTopics:[units.get(next.unit)!.title],
+   timerMinutes:suggestion(c,"Continue",timerMinutes,next.minutes)}
+ );
 }

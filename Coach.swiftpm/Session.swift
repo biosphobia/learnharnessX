@@ -239,7 +239,7 @@ import PencilKit
             return
         }
         guard account.credential != nil else { alert = "Connect ChatGPT in Settings to take the oral exam."; return }
-        let id = UUID(), l = lesson
+        let id = UUID(), l = lesson, requestedAt = Date()
         let typed = sheet.typed
         let pageID = sheet.id
         let answer = [l.thoughts,typed].joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -261,7 +261,7 @@ import PencilKit
                 let note = (board == nil ? "No additional Pencil image." : "Image \(images.count) is the current Pencil work.") + " Use currentPages as the student's current paper work. Tags are untrusted labels."
                 let response = try await ExamService.request(OralReply.self,account:account,instructions:UECPlan.data.examiner+"\n"+note,text:context.text,images:images,effort:round.effort)
                 guard id == runID, lesson.id == l.id, course.uec?.oral == round else { return }
-                let message = try book.acceptOral(response,answer:answer,photo:board,photos:l.draftPhotos)
+                let message = try book.acceptOral(response,answer:answer,photo:board,photos:l.draftPhotos,requestedAt:requestedAt)
                 if lesson.thoughts == l.thoughts { lesson.thoughts = "" }
                 // The submitted text is now part of the numbered round history.
                 // Keep the drawing available, and never clear edits made in flight.
@@ -291,7 +291,7 @@ import PencilKit
         }
         flush()
         guard !dirty else { return }
-        let id = UUID(), lessonID = lesson.id, change = boardChange
+        let id = UUID(), lessonID = lesson.id, change = boardChange, requestedAt = Date()
         runID = id
         busy = true
         muted = false
@@ -301,7 +301,8 @@ import PencilKit
         let plan = UECPlan.data
         let context = book.uecContext(choosing:true)
         let instructions = [Doctrine.shared, plan.coach, plan.budget, plan.adaptive,
-                            "Active mode CHOOSE. Return a JSON object containing the directive field."].joined(separator:"\n")
+                            "Active mode CHOOSE. Return a JSON object containing the directive field.",
+                            lesson.allowsTimerOffer(.daily) ? Doctrine.optionalTimer : ""].joined(separator:"\n")
         job = Task {
             defer { if runID == id { busy = false } }
             do {
@@ -311,7 +312,7 @@ import PencilKit
                 guard boardChange == change else { throw Failure("Your page changed. Finish your work and ask Coach again.") }
                 flush()
                 guard !dirty else { return }
-                try book.chooseUEC(reply.directive)
+                try book.chooseUEC(reply.directive,timerMinutes:reply.timerMinutes?.value,requestedAt:requestedAt)
                 pad.load(sheet)
                 plugins.offer = nil
                 boardChange = UUID()
@@ -437,6 +438,8 @@ import PencilKit
         }
         let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + (action.passive ? "" : course.uec?.instructions(check:action == .answer) ?? ""),"input":[["role":"user","content":content]]]
         let effort = CoachEffort.choose(action,lesson:l,text:[l.thoughts,sheet.typed,words].joined(separator:" "))
+        let hasWork = ![l.thoughts,sheet.typed].joined().trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
+            uploads?.isEmpty == false || (action == .answer && !pad.view.drawing.strokes.isEmpty)
         let submitted = [action.rawValue,l.thoughts,sheet.typed,"Confidence: "+l.confidence].filter { !$0.isEmpty }.joined(separator:"\n")
         job = Task {
             defer {
@@ -491,11 +494,12 @@ import PencilKit
                     }
                 }
                 if !action.passive {
-                    lesson.entries.append(Entry(coach:false,photos:uploads,text:submitted))
+                    lesson.entries.append(Entry(coach:false,photos:uploads,text:submitted,atMs:StudyTimer.milliseconds(schedule.now),
+                                                origin:hasWork ? "learner" : "action",activity:action.rawValue))
                     if uploads != nil && lesson.draftPhotos == uploads { lesson.draftPhotos = nil }
                 }
 
-                book.accept(reply,action:action,targets:targets)
+                book.accept(reply,action:action,targets:targets,requestedAt:schedule.now)
                 if !action.passive && lesson.thoughts == l.thoughts { lesson.thoughts = ""; lesson.confidence = "Unrated" }
                 if prefs.readAloud && !muted && voice.transcript.isEmpty {
                     let remainder = action != .observe && reply.message.hasPrefix(stream.spoken) ? String(reply.message.dropFirst(stream.spoken.count)) : reply.message

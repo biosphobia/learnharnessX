@@ -73,6 +73,20 @@ export interface Source {
 	image?: string;
 	images?: string[];
 }
+// Optional for notebooks written before timestamps were recorded. Use the
+// device clock for the turn, never the date of a later import or migration.
+export interface StudyEntry {
+ speaker: string;
+ text: string;
+ photos?: import("./photos.ts").TaggedPhoto[];
+ photo?: string;
+ atMs?: number;
+ origin?: "coach" | "learner" | "prompt" | "system" | "action";
+ activity?: string;
+ studyTopics?: string[];
+ timerMinutes?: number;
+ timerChoice?: "started" | "dismissed";
+}
 export interface Course {
  timer?:import("./stopwatch.ts").StudyTimer;
  uec?:import("./uec.ts").UECProgress;
@@ -85,7 +99,7 @@ export interface Course {
 	share: number;
 	route: string[];
 	files: Source[];
-	history: { photos?:import("./photos.ts").TaggedPhoto[]; photo?: string; speaker: string; text: string }[];
+	history: StudyEntry[];
 	exams: Exam[];
 	quiet: boolean;
 	exercise?: { start: number; review: boolean; help: boolean; method: string; targets: string[] };

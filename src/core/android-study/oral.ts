@@ -24,14 +24,14 @@ export function startOral(db:Ledger, requested:unknown, now:number) {
  u.oral={index:i,step:0};
  c.quiet=true;
  c.exercise={start:now,review,help:false,targets:[],method:"Oral "+(i+1)};
- c.history.push({speaker:"Coach",text:t.question+(review?"\n\n再挑戦 · "+t.retry:"")});
+ c.history.push({speaker:"Coach",origin:"prompt",activity:"Oral exam",studyTopics:[name(i)],atMs:now,text:t.question+(review?"\n\n再挑戦 · "+t.retry:"")});
 }
-export function stopOral(c:Course) {
+export function stopOral(c:Course,now=Date.now()) {
  if(!c.uec?.oral) throw Error("No oral round is active.");
  delete c.uec.oral;
  delete c.exercise;
  c.quiet=false;
- c.history.push({speaker:"Coach",text:"Stopped without grading. Your submitted work remains in Previous exchanges. Open the calendar for the written prompt."});
+ c.history.push({speaker:"Coach",origin:"system",activity:"Oral exam",atMs:now,text:"Stopped without grading. Your submitted work remains in Previous exchanges. Open the calendar for the written prompt."});
 }
 
 export function oralInput(c:Course,r:RequestData,now=Date.now()) {
@@ -51,7 +51,7 @@ export function oralInput(c:Course,r:RequestData,now=Date.now()) {
 
 const feedback=z.object({message:z.string().trim().max(12000),scores:z.array(z.number().int().min(0).max(2)).length(5).optional()});
 const labels=["Concept","Method","Accuracy","Transfer","Japanese clarity"];
-export function acceptOral(db:Ledger,r:RequestData,data:unknown,at:number) {
+export function acceptOral(db:Ledger,r:RequestData,data:unknown,at:number,now=at) {
  const c=db.courses[db.active]!,u=c.uec!,round=u.oral!;
  const reply=feedback.parse(data);
  let message=reply.message;
@@ -72,5 +72,9 @@ export function acceptOral(db:Ledger,r:RequestData,data:unknown,at:number) {
   delete c.exercise;
   c.quiet=false;
  }
- c.history.push({speaker:"You",text:r.answer,photo:r.photo,photos:r.photos},{speaker:"Coach",text:message});
+ c.history.push(
+  {speaker:"You",origin:"learner",activity:"Oral check",atMs:at,text:r.answer,photo:r.photo,photos:r.photos},
+  {speaker:"Coach",origin:!reply.message||reply.message==="SILENT"?"prompt":"coach",activity:u.oral?"Oral follow-up":"Oral grade",
+   atMs:now,studyTopics:[name(round.index)],text:message}
+ );
 }

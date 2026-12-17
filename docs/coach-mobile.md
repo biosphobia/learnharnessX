@@ -16,7 +16,7 @@ Android adapts to the bundled model capabilities. The Android 6.3 Astra entry us
 
 ## UEC 私費外国人留学生選抜 · 25 February 2027
 
-Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.7 and iPad 0.13 together.
+Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.8 and iPad 0.14 together.
 
 The working target is 390/500 (78%), with 380 as the minimum. Earlier default UEC goals update on load. Custom goal labels and custom percentages are retained. Old English mock submissions stay in history and the two Japanese mocks need separate attempts.
 
@@ -91,8 +91,8 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 
 ## First session
 
-- On iPad, unzip Coach-iPad-0.13-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
-- On Android, open the ARM64 APK and install it. The header should read Coach 0.9.7. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
+- On iPad, unzip Coach-iPad-0.14-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
+- On Android, open the ARM64 APK and install it. The header should read Coach 0.9.8. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
 
 ## Switch devices
@@ -116,6 +116,21 @@ Coach separates questions from instructions, groups the starting assessment by s
 4. **Pause** for breaks, **Resume** to continue and **Finish** to save the completed session. Opening history shows dated sessions and individual marks. The timer keeps running across app restarts and notebook transfers. Pause it before a handoff to exclude the transfer time. Use one device at a time. This stopwatch does not add to automatic study minutes or pause an exam.
 5. Coach receives timing totals and a summary of the last three sessions with up to twelve recent marks each during coaching. Marking a question itself makes no model request. A long split is a reason to ask about your approach, never proof of a gap.
 
+## Optional pacing in a prompt
+
+Coach may offer a timed attempt for independent practice, retrieval or exam fluency. A lesson's estimated duration alone does not trigger a timer. A scheduled 12-minute lesson can be entirely untimed. The UEC opening assessment offers 25 minutes for its eight questions, including an unfinished assessment from an older notebook.
+
+Choose **Start** or decline. A declined offer stays dismissed across restart and handoff. No additional model call is needed. The stopwatch continues past the target. **Finish** saves the timing, and **Check my work** submits your answer separately. Coach can use elapsed time, the target and question marks to discuss pacing. These offers are suppressed during running or paused timers, on consecutive Coach replies, in hints, grading, ordinary questions and during oral rounds or mocks. The standalone stopwatch remains available.
+
+## Progress and daily log
+
+Open **Progress** on Android or **Study → Progress and daily log** on iPad. Select all courses or the current one. Compare today with yesterday, the last 7 or 28 days with the preceding period of the same length, or view all time. These rolling windows include today. Select a date to reopen the original exchanges, submitted photos, feedback, skill checks, mock results and timed splits.
+
+- Check **Delayed recall** to see how often you could explain an idea independently after a gap. **Now solving independently** highlights a skill when your latest check in the period was independent after an assisted or missed check on an earlier day. A later miss can change this. It is separate from the stricter mastery criteria.
+- Multiple skill checks can come from one submission. The time is counted once. Review is included in recorded study time. Stopwatch time is separate and assigned to the session start day. Activity follows the device's calendar. Current and best streaks span the full selected course history. Missing today does not reset a streak before the day ends.
+- The notebook stores dates and activity labels alongside new study messages. **Coach replies** counts generated study messages. Built-in lesson prompts, navigation actions, silent observations, system notices and separate tool calls do not earn replies. Opening a prompt alone does not extend a streak. Earlier undated messages remain in history with a separate count. Existing dated checks, study blocks, mock submissions and stopwatch records contribute immediately.
+- Reports are computed from notebook data on the device. There is no separate analytics account. Use the full notebook handoff, including a backup before upgrading, to move the records. Older apps can discard newer fields when saving.
+
 ## Interactive study plugins
 
 Use Plugins to search or open Vector studio offline. Build or edit by prompt with the selected ChatGPT model. Typing `/plugin` followed by a request in the answer box and tapping Ask also requests a build. Exact titles or prompts reuse a saved tool. A suggestion only stages a request for review. Disable suggestions under Plugins. During independent work or a pending exam, finish the check first.
@@ -136,7 +151,7 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.7 APK reuses the 0.9.6 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.6-arm64.apk unsigned.apk` with the exact 0.9.6 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.7-arm64.apk aligned.apk`. Keep private signing material outside the repository. The regular Gradle build alone uses the original project version. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.8 APK reuses the 0.9.7 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.7-arm64.apk unsigned.apk` with the exact 0.9.7 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.8-arm64.apk aligned.apk`. Keep private signing material outside the repository. The regular Gradle build alone uses the original project version. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
 

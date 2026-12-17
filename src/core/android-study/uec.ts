@@ -1,3 +1,4 @@
+import {current as activeTimer} from "./stopwatch.ts";
 import {directive,coverage,sealed} from "./adaptive.ts";
 import {course,type Ledger,type Course} from "./engine.ts";
 import data from "./uec.json" with {type:"json"};
@@ -39,7 +40,9 @@ export function launch(db:Ledger,requested:unknown,at:number,id:string){
  u.index=i;
  c.quiet=i===0&&!u.checked.includes(0);
  c.exercise={start:at,help:u.seen.includes(i),review:false,targets:[],method:"UEC "+(i+1)};
- c.history.push({speaker:"Coach",text:challenge(i)});
+ c.history.push({speaker:"Coach",text:challenge(i),origin:"prompt",atMs:at,
+  activity:i===0?"UEC assessment":"UEC practice",studyTopics:[data.rows[i]!.title],
+  timerMinutes:i===0&&c.quiet&&!activeTimer(c.timer)?25:undefined});
 }
 export function reveal(c:Course){
  const u=c.uec;
@@ -67,10 +70,10 @@ export function upgradeUEC(c:Course){
  const mocks=[59,67];
  const previous=u.checked.filter(i=>mocks.includes(i));
  if(previous.length){
-  c.history.push({speaker:"Coach",text:"Previous language practice checked on "+previous.map(i=>data.rows[i]!.date).join(", ")+". The new Japanese mocks need separate attempts."});
+  c.history.push({speaker:"Coach",origin:"system",activity:"Course update",text:"Previous language practice checked on "+previous.map(i=>data.rows[i]!.date).join(", ")+". The new Japanese mocks need separate attempts."});
  }
  u.checked=u.checked.filter(i=>!mocks.includes(i));
  u.seen=u.seen.filter(i=>!mocks.includes(i));
  if((u.index===0&&!u.checked.includes(0))||mocks.includes(u.index))
-  c.history.push({speaker:"Coach",text:challenge(u.index)});
+  c.history.push({speaker:"Coach",origin:"prompt",activity:"UEC practice",text:challenge(u.index)});
 }

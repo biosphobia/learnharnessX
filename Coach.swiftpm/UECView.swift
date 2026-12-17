@@ -25,6 +25,7 @@ struct UECView:View {
                 if u.diagnostic {
                     Text("Answer the eight questions without notes. Use ? for gaps. Submit with Check on the Blackboard.")
                     CoachText(u.challenge)
+                    PromptTimerOffer(s:s)
                     Button("Return to Blackboard") { close() }
                 } else {
                     adaptive(u)
@@ -61,6 +62,7 @@ struct UECView:View {
             Text("Coach’s lesson · \(d.minutes) min").font(.headline)
             CoachText(d.task)
             CoachText(d.reason).foregroundStyle(.secondary)
+            if s.lesson.entries.last?.text == d.task { PromptTimerOffer(s:s) }
         } else if u.index > 0 {
             Text("Reference · "+u.row.title).font(.headline)
             CoachText(u.challenge)

@@ -116,9 +116,14 @@ if CommandLine.arguments[2] == "send" {
     b.lessons[1].course?.sources = [Resource(name:"Exam",kind:.reserved,text:"secret",images:[Data([2]),Data([3])])]
     b.learning?.work = [StudyBlock(day:start,seconds:421,review:true,lesson:l.id)]
     var timer=StudyTimer()
-    timer.update(.start,at:start)
+    timer.update(.start,at:start,targetMinutes:8)
     timer.update(.mark("Q1 · 力"),at:start.addingTimeInterval(15))
     b.lessons[1].course?.timer=timer
+    b.lessons[1].entries[0].atMs = StudyTimer.milliseconds(start)
+    b.lessons[1].entries[0].origin = "coach"
+    b.lessons[1].entries[0].studyTopics = ["Impulse"]
+    b.lessons[1].entries[0].timerMinutes = 8
+    b.lessons[1].entries[0].timerChoice = "started"
     b.lessons[1].entries[0].photos=[TaggedPhoto(tag:"Q1",data:Data([255,216,255]))]
     b.lessons[1].course?.exams[0].questions[0].photos=[TaggedPhoto(tag:"Q1 diagram",data:Data([255,216,254]))]
     var outgoing = StudyTransfer(b)
@@ -138,6 +143,10 @@ if CommandLine.arguments[2] == "send" {
     precondition(b.lessons[2].exercise?.method == "Oral 1")
     let adaptive = b.lessons[3]
     precondition(adaptive.phase == .teach)
+    precondition(adaptive.timerOffer?.timerMinutes == 7)
+    precondition(adaptive.entries.last?.atMs == 1797371523250 && adaptive.entries.last?.origin == "coach")
+    precondition(adaptive.entries.last?.studyTopics?.first == adaptive.course?.uec?.directive?.topic?.title)
+    precondition(b.lessons[1].course?.timer?.active?.targetMinutes == 8)
     precondition(adaptive.course!.uec!.directive?.unit == "P2")
     precondition(adaptive.course!.uec!.coverage["M3"]?.passes == 2)
     precondition(adaptive.course!.uec!.coverage["M3"]?.at == 1797371523250)
@@ -166,6 +175,8 @@ if CommandLine.arguments[2] == "send" {
     precondition((try? packet.checked(against:branch)) == nil)
     var revised = b
     let resumed=Date(timeIntervalSince1970:1797285253.25)
+    let offerID = adaptive.timerOffer!.id
+    precondition(revised.lessons[3].respondToTimer(offerID,start:false,now:resumed))
     revised.lessons[1].course?.timer?.update(.resume,at:resumed)
     revised.lessons[1].course?.timer?.update(.finish,at:resumed.addingTimeInterval(5))
     revised.advanceRevision()

@@ -15,6 +15,7 @@ struct CoachDirective:Codable, Equatable {
 }
 struct CoachChoice:Decodable {
     let directive:CoachDirective
+    var timerMinutes:SuggestedMinutes?
 }
 struct UnitCheck:Decodable {
     let unit:String
@@ -90,7 +91,7 @@ struct UECProgress: Codable {
         guard directive.map({!diagnostic && $0.valid}) ?? true,
               coverage.allSatisfy({ids.contains($0.key) && $0.value.valid}) else { throw Failure("Invalid Coach lesson or syllabus evidence.") }
     }
-    mutating func record(_ checks:[UnitCheck], assisted:Bool, now:Date) {
+    @discardableResult mutating func record(_ checks:[UnitCheck], assisted:Bool, now:Date) -> Set<String> {
         let ids = Set(UECPlan.data.syllabus.map{$0.id})
         var used = Set<String>()
         let at = floor(now.timeIntervalSince1970 * 1000)
@@ -111,6 +112,7 @@ struct UECProgress: Codable {
                 used.insert(check.unit)
             }
         }
+        return used
     }
 }
 
@@ -212,6 +214,7 @@ extension Lesson {
         var c = course ?? Course()
         var u = c.uec ?? UECProgress()
         guard !hasPhotoDraft, u.oral == nil, UECPlan.data.rows.indices.contains(index), !UECPace.sealed(index,now:now), index == 0 || !u.diagnostic else { return }
+        let firstAssessment = c.uec == nil && index == 0 && c.timer?.active == nil
         if c.uec == nil {
             goal = UECPlan.data.goal
             c.settings = GoalSettings(date:StudyTransfer.calendarDate.date(from:"2027-02-25"),target:78,weekday:60,weekend:60,reviewPercent:20)
@@ -227,7 +230,9 @@ extension Lesson {
         focus = u.row.title
         exercise = Exercise(targets:[],start:now,review:false,method:"UEC "+String(index+1))
         assisted = u.seen.contains(index)
-        entries.append(Entry(coach:true,text:u.challenge))
+        entries.append(Entry(coach:true,text:u.challenge,atMs:StudyTimer.milliseconds(now),origin:"prompt",
+                             activity:index == 0 ? "UEC assessment" : "UEC practice",timerMinutes:firstAssessment ? 25 : nil,
+                             studyTopics:[u.row.title]))
     }
 }
 
@@ -240,14 +245,14 @@ extension Lesson {
         let old = u.checked.filter { mocks.contains($0) }
         if !old.isEmpty {
             let dates = old.map { UECPlan.data.rows[$0].date }.joined(separator:", ")
-            entries.append(Entry(coach:true,text:"Previous language practice checked on "+dates+". The new Japanese mocks need separate attempts."))
+            entries.append(Entry(coach:true,text:"Previous language practice checked on "+dates+". The new Japanese mocks need separate attempts.",origin:"system",activity:"Course update"))
         }
         u.checked.removeAll { mocks.contains($0) }
         u.seen.removeAll { mocks.contains($0) }
         course?.uec = u
         if (u.index == 0 && u.diagnostic) || mocks.contains(u.index) {
             focus = u.row.title
-            entries.append(Entry(coach:true,text:u.challenge))
+            entries.append(Entry(coach:true,text:u.challenge,origin:"prompt",activity:"Course update"))
         }
     }
 }
@@ -324,7 +329,7 @@ extension Notebook {
         l.course?.quiet = true
         l.assisted = false
         l.exercise = Exercise(targets:[],start:now,review:review,method:r.method)
-        l.entries.append(Entry(coach:true,text:r.question(review:review)))
+        l.entries.append(Entry(coach:true,text:r.question(review:review),atMs:StudyTimer.milliseconds(now),origin:"prompt",activity:"Oral exam",studyTopics:[r.name]))
         lessons[active] = l
         return true
     }
@@ -336,21 +341,23 @@ extension Notebook {
         l.course?.quiet = false
         l.assisted = false
         l.exercise = nil
-        l.entries.append(Entry(coach:true,text:"Round ended without a grade. Return to Study for the written question or another oral round."))
+        l.entries.append(Entry(coach:true,text:"Round ended without a grade. Return to Study for the written question or another oral round.",atMs:StudyTimer.milliseconds(Date()),origin:"system",activity:"Oral exam"))
         lessons[active] = l
     }
 
     // A single independent assessment spans all three answers. Never count
     // the intermediate checks or an invalid response as written progress.
-    @discardableResult mutating func acceptOral(_ reply:OralReply,answer:String,photo:Data?,photos:[TaggedPhoto]? = nil,now:Date = Date()) throws -> String {
+    @discardableResult mutating func acceptOral(_ reply:OralReply,answer:String,photo:Data?,photos:[TaggedPhoto]? = nil,now:Date = Date(),requestedAt:Date? = nil) throws -> String {
         var l = lessons[active]
         guard var c = l.course, var r = c.uec?.oral else { throw Failure("No active oral round.") }
         var message = reply.message.trimmingCharacters(in:.whitespacesAndNewlines)
         guard message.utf16.count <= 12000, reply.scores.map({ $0.count == 5 && $0.allSatisfy({(0...2).contains($0)}) }) ?? true else {
             throw Failure("The examiner returned an invalid reply. Your work is still here. Tap Check again.")
         }
+        let fallback = message.isEmpty || message == "SILENT"
+        let grading = r.step == 2
         if r.step < 2 {
-            if message.isEmpty || message == "SILENT" { message = r.step == 0 ? r.task.why : r.task.change }
+            if fallback { message = r.step == 0 ? r.task.why : r.task.change }
             r.step += 1
             c.uec?.oral = r
         } else {
@@ -364,7 +371,7 @@ extension Notebook {
             let evidence = marks + "\n" + message
             let check = Judgment(name:r.name,result:result,dimensions:["meaning","execution","transfer"],evidence:evidence)
             var data = learning ?? Learning()
-            data.assess([check],lesson:&l,course:&c,now:now)
+            data.assess([check],lesson:&l,course:&c,now:requestedAt ?? now)
             data.skills[r.key]?.minutes = 8
             learning = data
             c.uec?.oral = nil
@@ -374,9 +381,11 @@ extension Notebook {
             message = evidence
         }
         l.course = c
-        l.entries.append(Entry(coach:false,photo:photo,photos:photos,text:answer))
+        let stamp = StudyTimer.milliseconds(now)
+        l.entries.append(Entry(coach:false,photo:photo,photos:photos,text:answer,atMs:StudyTimer.milliseconds(requestedAt ?? now),origin:"learner",activity:"Oral check"))
         if l.draftPhotos == photos { l.draftPhotos = nil }
-        l.entries.append(Entry(coach:true,text:message))
+        l.entries.append(Entry(coach:true,text:message,atMs:stamp,origin:fallback ? "prompt" : "coach",
+                               activity:grading ? "Oral grade" : "Oral follow-up", studyTopics:[r.name]))
         lessons[active] = l
         return message
     }
@@ -429,7 +438,7 @@ extension Notebook {
         """
     }
 
-    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date()) throws {
+    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date(), timerMinutes:Int? = nil, requestedAt:Date? = nil) throws {
         var l = lessons[active]
         guard let c = l.course, let u = c.uec, !u.diagnostic, !c.quiet, u.oral == nil,
               c.exams.last.map({$0.percent == nil}) != true, l.thoughts.isEmpty, !l.hasPhotoDraft else {
@@ -442,11 +451,14 @@ extension Notebook {
         l.plan = []
         l.assisted = false
         l.confidence = "Unrated"
-        l.exercise = Exercise(targets:[],start:now,review:false,method:"Coach · "+unit.id)
+        l.exercise = Exercise(targets:[],start:now,review:(u.coverage[unit.id]?.passes ?? 0) > 0,method:"Coach · "+unit.id)
         l.pages.append(SheetData())
         l.page = l.pages.count-1
-        l.entries.append(Entry(coach:false,text:"Coach, choose next"))
-        l.entries.append(Entry(coach:true,text:d.task))
+        let stamp = StudyTimer.milliseconds(now)
+        let target = timerMinutes.flatMap { l.allowsTimerOffer(.daily) && (1...d.minutes).contains($0) ? $0 : nil }
+        let action = "Coach, choose next"
+        l.entries.append(Entry(coach:false,text:action,atMs:StudyTimer.milliseconds(requestedAt ?? now),origin:"action",activity:action))
+        l.entries.append(Entry(coach:true,text:d.task,atMs:stamp,origin:"coach",activity:action,timerMinutes:target,studyTopics:[unit.title]))
         lessons[active] = l
     }
 }

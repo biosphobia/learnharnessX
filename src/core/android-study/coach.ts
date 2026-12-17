@@ -1,6 +1,6 @@
 import {pages,pageRefs,imageRules} from "./photos.ts";
-import {timerContext,timingRules} from "./stopwatch.ts";
-import {choose,routeContext,recordUnits,pace} from "./adaptive.ts";
+import {timerContext,timingRules,maySuggest,offerInstruction,suggestion} from "./stopwatch.ts";
+import {choose,routeContext,recordUnits,pace,units} from "./adaptive.ts";
 import {oralInput,acceptOral} from "./oral.ts";
 import {guidance} from "./uec.ts";
 import { z } from "zod";
@@ -193,7 +193,7 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 				? 'Return {"title":"...","items":[{"question":"self-contained question","rubric":"private solution and scoring criteria","marks":1}]}. Use reserved paper verbatim if provided, otherwise write an original representative timed exam. Fit time. No hints. Maximum 64 questions.'
 				: protocol +
 					' Return {"message":"plain text for learner","method":"...","topics":[],"checks":[]}. Begin with diagnosis. Map prerequisites and Begin must supply topics. Ask and Hint preserve current task. On a miss, elicit a correction and schedule a fresh transfer check. If time is tight prioritize high-weight blockers. Avoid giving methods away on retrieval. Use the same skill names across courses only for identical concepts.');
-	return { system:system+(mock||mark?"":guidance(c,choosing,checking)), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
+	return { system:system+(mock||mark?"":guidance(c,choosing,checking))+(maySuggest(c,r.action)?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
 }
 export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: string, at: number, now: number) {
 	const data = JSON.parse(
@@ -203,7 +203,7 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 			.replace(/\x60\x60\x60$/, ""),
 	);
 	const c = db.courses[db.active]!;
-	if(c.uec?.oral)return acceptOral(db,r,data,at);
+	if(c.uec?.oral)return acceptOral(db,r,data,at,now);
 	if (r.action === "Mock") {
 		const e = paper.parse(data);
 		c.exams.push({
@@ -235,8 +235,9 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 		});
 		return;
 	}
-	if(c.uec && r.action==="Continue")return choose(c,data,now);
+	if(c.uec && r.action==="Continue")return choose(c,data,now,at);
  const l = lesson.parse(data);
+ let studyTopics:string[]|undefined;
 	if (["Map prerequisites", "Begin"].includes(r.action) && !l.topics?.length)
 		throw Error("Coach did not return a map. Retry.");
 	if (l.topics?.length && ["Map prerequisites", "Begin", "Continue", "Check my work"].includes(r.action))
@@ -245,7 +246,8 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 		if(c.uec){
    if(!c.uec.directive&&!c.uec.checked.includes(c.uec.index))c.uec.checked.push(c.uec.index);
    if(r.photos?.length||r.photo||/[^\s?？0-9.,、。)）]/.test(r.answer)||!/[?？]/.test(r.answer)){
-    recordUnits(c.uec,data.unitChecks,!!c.exercise?.help,at);
+    const recorded=recordUnits(c.uec,data.unitChecks,!!c.exercise?.help,at);
+    if(recorded?.size)studyTopics=Array.from(recorded,id=>units.get(id)!.title);
    }
   }
   assess(db, c, l.checks ?? [], at, r.confidence);
@@ -258,8 +260,9 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 		c.exercise = { start: now, help: false, review: !!ids.length, targets: ids, method: l.method ?? r.action };
 		c.quiet = r.action === "Independent problem";
 	}
-	c.history.push(
-		{ speaker: "You", photo: r.photo, photos:r.photos, text: r.action + (r.answer ? " · " + r.answer : "") },
-		{ speaker: "Coach", text: l.message },
+ const submitted=!!(r.answer.trim()||r.photo||r.photos?.length);
+ c.history.push(
+  { speaker:"You", origin:submitted?"learner":"action", atMs:at, activity:r.action, photo:r.photo, photos:r.photos, text:r.action+(r.answer?" · "+r.answer:"") },
+  { speaker:"Coach", origin:"coach", atMs:now, activity:r.action, studyTopics, text:l.message, timerMinutes:suggestion(c,r.action,data.timerMinutes) },
 	);
 }

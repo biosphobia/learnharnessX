@@ -9,6 +9,8 @@ import {CoachPanel} from "./study-coach-panel";
 import {PhotoStrip, WorkPhotos} from "./work-photos";
 import type {TaggedPhoto} from "../src/core/android-study/photos";
 import {StudyStopwatch} from "./study-stopwatch";
+import {pendingOffer} from "../src/core/android-study/stopwatch";
+import {StudyProgress} from "./study-progress";
 
 const style = `
 .study{position:absolute;inset:0;overflow:auto;background:#0e1a1f;color:#eff7f7;font:16px/1.5 system-ui;overflow-wrap:anywhere;color-scheme:dark}
@@ -47,7 +49,14 @@ const style = `
 .study .head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .study .head strong{flex:1;font-size:21px;letter-spacing:-.5px}
 .study .head button{color:#69efd1;background:transparent;border:0;padding:6px}
-.study nav{gap:3px}
+.study nav{gap:2px;flex-wrap:nowrap}
+.study nav button{padding:2px;flex:1 0 auto;font-size:clamp(12px,3.4vw,13px)}
+@media(max-width:355px){.study nav{overflow-x:auto;scrollbar-width:none}}
+.study .clock-offer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-block:1px solid #355156;padding:10px 0;margin:8px 0 12px}
+.study .clock-offer span{width:100%;font-size:14px;line-height:1.4;color:#c7deda}
+.study .clock-offer button{padding:8px 14px}
+.study .clock-offer button:last-child{background:transparent;border-color:transparent;color:#c7deda}
+
 .study nav button:not([aria-pressed=true]){background:transparent;border-color:transparent}
 .study .summary{padding:12px 16px}
 .study h1{font-size:23px;margin:8px 0}
@@ -102,6 +111,7 @@ export default function AndroidStudy() {
         oral=c?.uec?.oral;
 	function go(t: string) {
 		show(t);
+        tick(Date.now());
 		root.current?.scrollTo(0, 0);
 	}
 	async function send(body?: Body, dest?: string) {
@@ -243,6 +253,7 @@ export default function AndroidStudy() {
 		);
 	const p = plan(db, now),
 		latest = c.history.at(-1),
+        suggestedMinutes = pendingOffer(c),
 		pending = e && e.percent === undefined;
 	const tools = db.tools ?? [],
 		activeTool = tools.find((t) => t.id === opened);
@@ -323,7 +334,7 @@ export default function AndroidStudy() {
 			<style>{style}</style>
 			<main>
 				<header className="head">
-					<strong>Coach <small>0.9.7</small></strong>
+					<strong>Coach <small>0.9.8</small></strong>
 					<button aria-expanded={sync} onClick={() => setSync(!sync)}>
 						⇄ Sync
 					</button>
@@ -353,7 +364,7 @@ export default function AndroidStudy() {
 								))}
 							</select>
 							<nav>
-								{(oral?["Today","Plan"]:["Today", "Map", "Exam", "Plugins", "Plan"]).map((t) => (
+								{(oral?["Today","Plan"]:["Today", "Progress", "Map", "Exam", "Plugins", "Plan"]).map((t) => (
 									<button key={t} aria-pressed={t === tab} onClick={() => go(t)}>
 										{t}
 									</button>
@@ -372,6 +383,7 @@ export default function AndroidStudy() {
 						</div>
 					)}
 					{(tab==="Today"||tab==="Exam")&&<StudyStopwatch question={running?e.index+1:undefined} key={"timer-"+c.id} timer={c.timer} busy={busy||processing} send={send}/>}
+     {tab==="Progress"&&<StudyProgress db={db} now={now}/>}
      {!written&&routeCard}
      {tab === "Today" && (
 						<>
@@ -420,7 +432,14 @@ export default function AndroidStudy() {
 												{c.quiet ? " · INDEPENDENT" : c.exercise?.review ? " · RECALL" : ""}
             {written&&c.uec?.directive?.task===latest.text?" · "+c.uec.directive.minutes+" MIN":""}
 											</small>
-											<CoachPanel text={latest.text} />
+											{suggestedMinutes!==undefined&&(
+             <div className="clock-offer" role="group" aria-label="Optional timer for this question">
+              <span>Try this at exam pace? Keep going past the target if you need to.</span>
+              <button type="button" className="go" onClick={()=>void send({op:"timer",mode:"accept"})}>Start {suggestedMinutes} min</button>
+              <button type="button" onClick={()=>void send({op:"timer",mode:"dismiss"})}>No thanks</button>
+             </div>
+            )}
+            <CoachPanel text={latest.text} />
 										</section>
 									) : (
 										<p>Start with a diagnostic. Show the steps you trust and flag anything you’re unsure about.</p>

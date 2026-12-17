@@ -162,7 +162,7 @@ export async function androidStudy(req: Request) {
 			switch (body.op) {
                 case "timer": changeTimer(c,body,at,randomUUID());break;
                 case "oral": startOral(db,body.index,at); break;
-                case "oralStop": stopOral(c); break;
+                case "oralStop": stopOral(c,at); break;
 				case "uec": launch(db,body.index,at,randomUUID());break;
     case "uecKey":reveal(c);break;
     case "tool": {

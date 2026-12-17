@@ -22,6 +22,8 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
  const fallback="Q"+(question??(ix+1));
  const total=runs.reduce((sum,r)=>sum+duration(r,now),0);
  const elapsed=active?duration(active,now):0;
+ const target=active?.targetMinutes;
+ const over=target!==undefined&&elapsed>=target*60000;
  const act=async(mode:string)=>{
   const saved=await send({op:"timer",mode,label:mode==="mark"?(label.trim()||fallback):undefined});
   if(saved&&["finish","mark","start"].includes(mode))edit("");
@@ -49,6 +51,9 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
     {running?button("Pause","pause"):button("Resume","resume",true)}
     {button("Finish","finish")}
    </div>
+   {target!==undefined&&<div style={{fontSize:13,color:over?"#ffd6a6":"#b4d4d6",marginBottom:4}}>
+    {over?"Target reached · keep going or finish":time(target*60000-elapsed)+" left"} · {target} min target
+   </div>}
    {running&&<div className="line">
     <input aria-label="Optional mark name" placeholder={fallback+" · optional label"} maxLength={60} value={label} disabled={busy}
      onChange={ev=>edit(ev.target.value)} onKeyDown={ev=>{if(ev.key==="Enter"&&!ev.nativeEvent.isComposing){ev.preventDefault();void act("mark")}}}/>
@@ -61,7 +66,7 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
    {!active&&button("Start timer","start",true)}
    <p>Mark each finished question. Coach can see your last three sessions and recent marks. Pauses don’t count. This timer is separate from recorded study time and mock limits.</p>
    {runs.slice().reverse().map(r=><div className="log" key={r.id}>
-    <p><small>{new Date(r.started).toLocaleString()} · {time(duration(r,now))}</small></p>
+    <p><small>{new Date(r.started).toLocaleString()} · {time(duration(r,now))}{r.targetMinutes?" · "+r.targetMinutes+" min target":""}</small></p>
     {r.marks.length>0&&<div className="splits">
      <span>Mark</span><span>Split</span><span>Elapsed</span>
      {r.marks.flatMap((m,i)=>[<b key={"l"+i}>{m.label}</b>,<div key={"s"+i}>{time(m.elapsed-(r.marks[i-1]?.elapsed??0))}</div>,<div key={"e"+i}>{time(m.elapsed)}</div>])}

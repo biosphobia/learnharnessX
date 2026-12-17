@@ -324,7 +324,7 @@ extension Notebook {
         }
         return [first.id]+linked.prefix(2).map{$0.id}
     }
-    mutating func accept(_ reply:Reply,action:Action,targets:[String],now:Date = Date()) {
+    mutating func accept(_ reply:Reply,action:Action,targets:[String],now:Date = Date(),requestedAt:Date? = nil) {
         guard lessons[active].course?.uec?.oral == nil else { return }
         upgradeLearning()
         var l = lessons[active]
@@ -332,10 +332,12 @@ extension Notebook {
         var course = l.course ?? Course()
         let assist = l.assisted == true
         var answer = reply
+        let submitted = requestedAt ?? now
+        var recorded = Set<String>()
         if action == .answer {
             if var u = course.uec {
                 if u.directive == nil && !u.checked.contains(u.index) { u.checked.append(u.index) }
-                u.record(reply.unitChecks ?? [],assisted:assist,now:now)
+                recorded = u.record(reply.unitChecks ?? [],assisted:assist,now:submitted)
                 course.uec = u
                 course.quiet = false
             }
@@ -343,11 +345,15 @@ extension Notebook {
             if checks.isEmpty, let claim = reply.claim, let evidence = reply.evidence {
                 checks = [Judgment(name:claim,result:"independent",dimensions:["meaning"],evidence:evidence)]
             }
-            data.assess(checks,lesson:&l,course:&course,now:now)
+            data.assess(checks,lesson:&l,course:&course,now:submitted)
             if assist || !checks.contains(where:{$0.result == "independent"}) { answer.claim = nil }
         }
         if [.diagnose,.start,.daily,.answer,.resume].contains(action),let path = reply.topics { data.map(path,course:&course) }
-        l.apply(answer,action:action)
+        let count = l.entries.count
+        l.apply(answer,action:action,now:now)
+        if l.entries.count > count, !recorded.isEmpty {
+            l.entries[count].studyTopics = UECPlan.data.syllabus.filter{ recorded.contains($0.id) }.map { $0.title }
+        }
         if let claim = answer.claim, action == .answer {
             let k = Concept.key(claim)
             if let observed = reply.checks?.first(where:{$0.result == "independent"}),let i = l.ideas.firstIndex(where:{Concept.key($0.claim)==k}) {

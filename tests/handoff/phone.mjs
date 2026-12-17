@@ -11,6 +11,9 @@ if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
  assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
  assert.equal(next.courses[3].uec.directive.unit,"P2");
+ assert.equal(next.courses[3].history.at(-1).timerChoice,"dismissed");
+ assert.equal(next.courses[3].history.at(-1).atMs,1797371523250);
+ assert.equal(next.courses[1].timer.runs[0].targetMinutes,8);
  assert.equal(next.courses[3].uec.coverage.M3.passes,2);
  assert.equal(next.courses[3].uec.coverage.M3.at,1797371523250);
  assert.equal(next.courses[1].timer.runs[0].elapsed,60000);
@@ -26,12 +29,16 @@ if(process.argv[2]==="again"){
  assert.equal(adaptive.uec.directive.unit,"M3");
  assert.equal(adaptive.uec.coverage.M3.at,1797285123250);
  recordUnits(adaptive.uec,[{unit:"M3",result:"independent",evidence:"Changed graph, preserved hole"}],false,1797371523250);
- choose(adaptive,{directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:"速度を説明してください。"}},1797371523250);
+ choose(adaptive,{timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:"速度を説明してください。"}},1797371523250);
  const c=a.courses[a.active],exam=c.exams[0];
  assert.deepEqual(a.courses[2].uec.oral,{index:0,step:1});
  assert.equal(c.uec.index,14);c.uec.checked.push(14);assert.equal(c.deadline,"2027-02-14");assert.equal(c.files[0].images.length,2);
  assert.equal(c.timer.runs[0].marks[0].label,"Q1 · 力");
  assert.equal(c.history[0].photos[0].data,"/9j/");
+ assert.equal(c.history[0].origin,"coach");
+ assert.equal(c.history[0].atMs,1797285123250);
+ assert.equal(c.history[0].timerChoice,"started");
+ assert.deepEqual(c.history[0].studyTopics,["Impulse"]);
  assert.equal(exam.items[0].photos[0].tag,"Q1 diagram");
  exam.items[1].photos=[{tag:"Q2 only",data:"/9j/"}];
  changeTimer(c,{mode:"mark",label:"Q2 · proof"},1797285163250,"");

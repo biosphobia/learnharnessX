@@ -1,5 +1,5 @@
 import {pages as taggedPages} from "../core/android-study/photos.ts";
-import {timerSchema} from "../core/android-study/stopwatch.ts";
+import {timerSchema,targetMinutes} from "../core/android-study/stopwatch.ts";
 import {units} from "../core/android-study/adaptive.ts";
 import {progress,upgradeUEC} from "../core/android-study/uec.ts";
 import { mergeTools, toolsFor } from "./study-tools.ts";
@@ -72,6 +72,17 @@ const settings = z.looseObject({
 	reviewPercent: index,
 	date: num.optional(),
 });
+const entry = z.looseObject({
+ id:uuid,text:str,coach:flag,photo:opt,photos:taggedPages.optional(),
+ atMs:num.min(0).max(8.64e15).optional(),
+ origin:z.enum(["coach","learner","prompt","system","action"]).optional(),
+ activity:str.max(80).optional(),studyTopics:z.array(str.max(200)).max(8).optional(),
+ timerMinutes:targetMinutes.optional(),timerChoice:z.enum(["started","dismissed"]).optional(),
+}).refine(m=> (!m.timerChoice||m.timerMinutes!==undefined)&&(!m.timerMinutes||m.coach));
+function activity(m:Pick<z.infer<typeof entry>,"atMs"|"origin"|"activity"|"studyTopics"|"timerMinutes"|"timerChoice">) {
+ const {atMs,origin,activity,studyTopics,timerMinutes,timerChoice}=m;
+ return {atMs,origin,activity,studyTopics,timerMinutes,timerChoice};
+}
 const lesson = z
 	.looseObject({
 		id: uuid,
@@ -85,7 +96,7 @@ const lesson = z
 		assisted: flag.optional(),
 		page: index,
 		pages: z.array(sheet),
-		entries: z.array(z.looseObject({ id: uuid, text: str, coach: flag, photo: opt, photos:taggedPages.optional() })),
+		entries: z.array(entry),
 		course: z
 			.looseObject({ uec:progress.optional(), timer:timerSchema.optional(), settings, sources: z.array(source), exams: z.array(exam), route: names, quiet: flag })
 			.optional(),
@@ -199,6 +210,7 @@ export function receive(current: Ledger, input: unknown, includeTools = false) {
 			s = l.course?.settings;
 		c.chat = current.courses.find((a) => id(a.id) === l.id)?.chat;
 		c.history = l.entries.map((m) => ({
+            ...activity(m),
 			text: m.text,
 			speaker: m.coach ? "Coach" : "You",
 			photos:m.photos,
@@ -371,6 +383,7 @@ export function transfer(db: Ledger, includeTools = false) {
 			goal: c.goal,
 			entries: c.history.map((m, i) => ({
 				...l?.entries[i],
+                ...activity(m),
 				id: l?.entries[i]?.id ?? id(head + lid + "entry" + i),
 				text: m.text,
 				coach: m.speaker === "Coach",

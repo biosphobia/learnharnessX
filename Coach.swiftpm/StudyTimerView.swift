@@ -10,6 +10,28 @@ extension Session {
     }
 }
 
+struct PromptTimerOffer: View {
+    @ObservedObject var s: Session
+    var body: some View {
+        if !s.busy, s.streaming.isEmpty, let offer = s.lesson.timerOffer, let minutes = offer.timerMinutes {
+            HStack(spacing:12) {
+                Button {
+                    choose(offer.id, start:true)
+                } label: {
+                    Label("Start \(minutes) min timer",systemImage:"stopwatch")
+                }.buttonStyle(.borderedProminent)
+                Button("Skip") { choose(offer.id, start:false) }
+                    .buttonStyle(.bordered).accessibilityLabel("Skip optional timer")
+            }
+            .accessibilityHint("Optional pacing target. The stopwatch keeps running until you finish.")
+        }
+    }
+    private func choose(_ id:UUID, start:Bool) {
+        guard !s.busy, s.lesson.respondToTimer(id,start:start) else { return }
+        s.flush()
+    }
+}
+
 struct StudyTimerButton: View {
     @ObservedObject var s: Session
     @State private var show = false
@@ -39,6 +61,11 @@ private struct ElapsedStudyTime: View {
                     .foregroundStyle(run.since == nil ? Color.secondary : Color.mint)
                     .accessibilityLabel("Study timer " + run.status)
                     .accessibilityValue(StudyTimer.display(elapsed))
+                if let target = run.targetMinutes {
+                    let left = Double(target) * 60_000 - elapsed
+                    Text(left > 0 ? StudyTimer.display(left)+" to target" : StudyTimer.display(-left)+" past target")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let mark = run.marks.last {
                     Text("Split "+StudyTimer.display(elapsed-mark.elapsed)).font(.caption)
                 }
@@ -132,6 +159,9 @@ struct StudyTimerView: View {
                 Section("History") {
                     ForEach(past.reversed()) { run in
                         DisclosureGroup {
+                            if let target = run.targetMinutes {
+                                LabeledContent("Coach target",value:"\(target) min")
+                            }
                             LapList(run:run)
                             if let last = run.marks.last, run.elapsed - last.elapsed >= 1000 {
                                 LabeledContent("After last mark",value:StudyTimer.display(run.elapsed - last.elapsed))

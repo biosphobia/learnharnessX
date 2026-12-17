@@ -1,5 +1,9 @@
-COACH   /   iPad preview 0.13
+COACH   /   iPad preview 0.14
 December 17, 2026
+
+Open Study → Progress and daily log to compare today, 7 days, 28 days or all recorded work. Open a day to revisit your answers, Coach’s replies and evidence of improvement. Earlier undated messages remain in History. Only dated, generated replies count toward daily totals.
+
+Coach can offer a timer inside a practice prompt when pacing is worth testing. Start it or skip it. You can keep working after the target and finish the timer yourself. The built-in UEC opening assessment offers 25 minutes. No need to repeat it if you have already completed it.
 
 Adaptive reasoning is active automatically. Check Settings for the last requested level.
 
@@ -15,12 +19,12 @@ Read one question at a time or expand the list. Your existing assessment still w
 Tap the photo icon to add up to eight pages. Add optional tags such as Q3 or diagram, move pages into reading order, and tap Done. Check, Ask or Hint sends your working to Coach. In a mock, the photos stay with the question until grading.
 Open the stopwatch and tap Start timer. Tap Mark after each question. Use the suggested question number or type a label. Pause for breaks and Finish to keep a dated record. The timer runs even when Coach is closed. Coach can see recent marks when you ask for help. This timer is separate from study totals and exam clocks.
 
-Full handoff in 0.13
-The ↔ button opens Sync. Select Include plugins and prompts on export, then Add plugins on import if you trust the file. Android 0.9.7 supports the same tools.
+Full handoff in 0.14
+The ↔ button opens Sync. Select Include plugins and prompts on export, then Add plugins on import if you trust the file. Android 0.9.8 supports the same tools.
 Open Study → Switch devices. Export the notebook to a private folder and import it on the receiving device before making edits. On Android use the separate Coach Study app → Sync. This includes review schedules, time, papers, saved answers, photos, settings and iPad ink. One device at a time. Never post a notebook to GitHub. Refer to docs/coach-mobile.md for details. The older Markdown instructions further down apply only to the original LearnHarness app.
 
 If you already used an earlier version
-Keep the old project. First sync it to a private iCloud folder and confirm Coach-notebook.json is downloaded in Files. Keep a backup copy in another folder. Open this project separately. If your work is missing, choose the original sync folder in 0.13 and select Use shared copy after checking it is the correct one. Once you transfer Android sessions, use 0.13 on all iPads that share this notebook. Earlier builds can drop newer fields if they save the same notebook. Keep your backup.
+Keep the old project. First sync it to a private iCloud folder and confirm Coach-notebook.json is downloaded in Files. Keep a backup copy in another folder. Open this project separately. If your work is missing, choose the original sync folder in 0.14 and select Use shared copy after checking it is the correct one. Once you transfer Android sessions, use 0.14 on all iPads that share this notebook. Earlier builds can drop newer fields if they save the same notebook. Keep your backup.
 
 Do not remove the previous project until you confirm your data. The speech archive and plugin library are local to the app container. The speech archive stays local. Plugins can travel with an optional handoff.
 
@@ -34,7 +38,7 @@ Open the app
 5. Open the gear and choose Continue with ChatGPT. Sign in with your own account and allow plan usage. The app listens on the iPad loopback address during authorization and keeps tokens in Keychain. It needs internet for AI replies. No PC, external server setup or API key is required.
 6. Check the model list. GPT-6.3 Astra is requested by default. If unavailable, select an offered model that supports images. If registration or the local callback fails, retry in full-screen Run. If still blocked, the offline tools work but the AI features remain unavailable. No paid fallback is configured.
 
-Study and retention for general courses  /  0.13
+Study and retention for general courses  /  0.14
 1. Tap Study next to History. Enter a concrete target. Set weekday and weekend study time, optional exam date, desired score and review share. Use one lesson per course or exam. Time estimates assume the active course gets the remaining daily time. There is one review queue for all subjects.
 2. Add material if you have it. Select the role BEFORE choosing each file. Choose Syllabus or notes and Example paper for teaching. Choose Reserved exam for a paper you want to attempt later, and Mark scheme for its official key. Tap a file to inspect it. Swipe to remove it. Only upload material you are comfortable sharing with the model.
 3. Tap Diagnose and map my goal. Answer on the board and use Check. Look at Study → Skills, prerequisites and mistakes to inspect the route, evidence and past repairs. Adjust the goal and remap if necessary. The model proposes a plan. Missing skills can be added in later turns. Remapping preserves existing evidence.
@@ -103,6 +107,6 @@ Sync
 • Disconnect removes the local login. Manage the app's authorization in ChatGPT to revoke access. Disconnect folder leaves existing files in place.
 
 Verification
-The 0.13 tests cover Coach choices, delayed passes, timing, coverage estimates and notebook transfers. Apple OCR, native UI, on-device timing and live model behavior have not been tested here.
+The 0.14 tests cover Coach choices, delayed passes, timing, coverage estimates and notebook transfers. Apple OCR, native UI, on-device timing and live model behavior have not been tested here.
 Plugin approval, reuse, editing and rollback were tested using simulated model events. The included vector tool ran in Chromium with its sandbox wrapper. Live Astra builds and iPad WebKit execution remain unverified.
 Android session imports, reimports, privacy filters, compatibility with 0.1 and Android file validation were checked on synthetic data. Neither physical device nor live graph extraction was tested. Local speech storage, retrieval, lesson separation and deletion passed tests with synthetic text. The portable lesson engine and message streaming tests ran with Swift 6.0.3 on Linux. Session switching and file conflict handling ran with test substitutes for Apple services. Swift source and manifest syntax were parsed. This version has not been compiled against the Apple SDK or run on an iPad. Real Pencil input, login, model availability, mic permissions, speech, performance and iCloud still need device verification.

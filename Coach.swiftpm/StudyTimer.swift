@@ -15,6 +15,7 @@ struct TimerRun: Codable, Identifiable, Equatable {
     var since: Double?
     var ended: Double?
     var marks: [TimerMark]
+    var targetMinutes: Int?
 
     var startDate: Date { Date(timeIntervalSince1970: started / 1000) }
     var status: String { ended != nil ? "Finished" : since == nil ? "Paused" : "Running" }
@@ -30,6 +31,7 @@ struct TimerRun: Codable, Identifiable, Equatable {
     fileprivate var valid: Bool {
         func stamp(_ value: Double) -> Bool { (0...8_640_000_000_000_000).contains(value) }
         guard UUID(uuidString:id) != nil, stamp(started), stamp(elapsed) else { return false }
+        if let targetMinutes, !(1...180).contains(targetMinutes) { return false }
         if let since, !stamp(since) || since < started || ended != nil { return false }
         if let ended, !stamp(ended) || ended < started { return false }
         var previousTime = started
@@ -75,11 +77,12 @@ struct StudyTimer: Codable, Equatable {
 
     enum Change { case start, pause, resume, mark(String), finish }
 
-    @discardableResult mutating func update(_ change: Change, at now: Date = Date()) -> Bool {
+    @discardableResult mutating func update(_ change: Change, at now: Date = Date(), targetMinutes: Int? = nil) -> Bool {
         let stamp = Self.milliseconds(now)
         guard var run = active else {
             guard case .start = change else { return false }
-            runs.append(TimerRun(id:UUID().uuidString, started:stamp, elapsed:0, since:stamp, marks:[]))
+            if let targetMinutes, !(1...180).contains(targetMinutes) { return false }
+            runs.append(TimerRun(id:UUID().uuidString, started:stamp, elapsed:0, since:stamp, marks:[], targetMinutes:targetMinutes))
             return true
         }
         // A clock correction or handoff between unsynchronized devices should
@@ -113,8 +116,10 @@ struct StudyTimer: Codable, Equatable {
             let splits = run.marks.indices.suffix(12).map { i -> [String:Any] in
                 ["label":run.marks[i].label, "lapSeconds":run.split(i)/1000, "cumulativeSeconds":run.marks[i].elapsed/1000]
             }
-            return ["started":format.string(from:run.startDate), "state":run.status, "seconds":run.duration(now)/1000,
+            var item:[String:Any] = ["started":format.string(from:run.startDate), "state":run.status, "seconds":run.duration(now)/1000,
                     "markCount":run.marks.count, "recentMarks":splits]
+            item["targetMinutes"] = run.targetMinutes
+            return item
         }
         let detail: [String:Any] = ["courseSeconds":total(at:now)/1000, "sessions":runs.count, "recent":recent]
         guard let encoded = try? JSONSerialization.data(withJSONObject:detail, options:[.sortedKeys]) else { return "" }

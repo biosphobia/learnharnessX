@@ -173,6 +173,7 @@ struct Desk:View {
                         editing = false
                         panel = .reader
                     }.id(last?.id)
+                    PromptTimerOffer(s:s)
                 } else {
                     ScrollView {
                         CoachText(s.streaming)
@@ -262,6 +263,8 @@ struct TypePad:View {
                 ScrollView {
                     CoachText(s.streaming.isEmpty ? (s.lesson.entries.last(where:{$0.coach})?.text ?? "") : s.streaming)
                 }.frame(maxHeight:154)
+                if s.course.timer?.active == nil { PromptTimerOffer(s:s) }
+                else { TimerStrip(s:s) }
             }.padding().navigationTitle("Typed work").toolbar { Button("Done") { dismiss() } }
         }
     }

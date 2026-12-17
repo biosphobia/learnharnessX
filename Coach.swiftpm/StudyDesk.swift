@@ -32,6 +32,7 @@ struct StudyDesk:View {
                         if !plan.due.isEmpty { Button("Extra mixed review") { run(.review) } }
                     } header: { Text("Today") }
                     Section("Progress") {
+                        NavigationLink { StudyProgressView(s:s) } label: { Label("Progress and daily log",systemImage:"chart.bar.fill") }
                         NavigationLink("Skills, prerequisites and mistakes") { SkillsView(s:s) }
                         NavigationLink("Mock exams and results") { ExamsView(s:s) }
                         Text(s.course.trend).font(.footnote)

@@ -203,7 +203,11 @@ struct CoachReader:View {
         let text = s.streaming.isEmpty ? (s.lesson.entries.last(where:{$0.coach})?.text ?? "") : s.streaming
         NavigationStack {
             ScrollView {
-                CoachText(text).frame(maxWidth:720,alignment:.leading).padding(24)
+                VStack(alignment:.leading,spacing:12) {
+                    if s.course.timer?.active == nil { PromptTimerOffer(s:s) }
+                    else { TimerStrip(s:s) }
+                    CoachText(text)
+                }.frame(maxWidth:720,alignment:.leading).padding(24)
             }
             .background(slate)
             .navigationTitle(s.course.uec?.diagnostic == true ? "Starting assessment" : "Coach")

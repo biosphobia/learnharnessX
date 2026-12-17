@@ -37,6 +37,24 @@ struct Entry: Identifiable, Codable {
     var photos:[TaggedPhoto]?
     var androidKind: String?
     var text: String
+    // Unix milliseconds, not Codable's 2001 epoch. Older entries and imported
+    // Markdown have no reliable timestamp, even when read on a new device.
+    var atMs: Double?
+    var origin: String?
+    var activity: String?
+    var timerMinutes: Int?
+    var timerChoice: String?
+    var studyTopics: [String]?
+
+    var validMetadata: Bool {
+        if let atMs, !(0...8_640_000_000_000_000).contains(atMs) { return false }
+        if let origin, !["coach", "learner", "prompt", "system", "action"].contains(origin) { return false }
+        if let activity, activity.utf16.count > 80 { return false }
+        if let studyTopics, studyTopics.count > 8 || studyTopics.contains(where:{ $0.utf16.count > 200 }) { return false }
+        if let timerMinutes, !coach || !(1...180).contains(timerMinutes) { return false }
+        if let timerChoice, timerMinutes == nil || !["started", "dismissed"].contains(timerChoice) { return false }
+        return true
+    }
 }
 struct Idea: Codable, Identifiable {
     var id = UUID()
@@ -91,11 +109,19 @@ struct Notebook: Codable {
     var valid: Bool {
         lessons.indices.contains(active) && lessons.allSatisfy { lesson in
             lesson.pages.indices.contains(lesson.page) && TaggedPhoto.valid(lesson.draftPhotos) &&
-            lesson.entries.allSatisfy { TaggedPhoto.valid($0.photos) } &&
+            lesson.entries.allSatisfy { $0.validMetadata && TaggedPhoto.valid($0.photos) } &&
             (lesson.course?.exams.allSatisfy { exam in
                 exam.questions.allSatisfy { TaggedPhoto.valid($0.photos) }
             } ?? true)
         }
+    }
+}
+// A malformed optional suggestion must never discard a usable Coach reply.
+struct SuggestedMinutes: Decodable {
+    let value: Int?
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(Int.self)
+        value = raw.flatMap { (1...180).contains($0) ? $0 : nil }
     }
 }
 struct Reply: Decodable {
@@ -114,6 +140,7 @@ struct Reply: Decodable {
     var pluginPrompt:String?
     var pluginWhy:String?
     var pluginIndex:Int?
+    var timerMinutes: SuggestedMinutes?
 }
 enum Action: String {
     case diagnose = "Map prerequisites", daily = "Continue studying", explainBack = "Teach Coach", contrast = "Find a counterexample", compare = "Compare solutions", independent = "Independent problem"
@@ -121,9 +148,46 @@ enum Action: String {
     var passive: Bool { self == .observe || self == .voice }
 }
 extension Lesson {
-    mutating func apply(_ r: Reply, action: Action) {
+    func allowsTimerOffer(_ action: Action) -> Bool {
+        [.start, .daily, .next, .independent, .contrast, .explainBack, .review].contains(action)
+            && course?.timer?.active == nil && course?.uec?.oral == nil
+            && course?.exams.last.map({ $0.percent == nil }) != true
+            && entries.last(where:{ $0.coach })?.timerMinutes == nil
+    }
+    var timerOffer: Entry? {
+        guard var last = entries.last, last.coach, last.validMetadata, last.timerChoice == nil,
+              course?.timer?.active == nil, course?.uec?.oral == nil,
+              course?.exams.last.map({ $0.percent == nil }) != true else { return nil }
+        if last.timerMinutes == nil {
+            // The old assessment explicitly asks for 25 minutes. Preserve its
+            // unknown date and keep the notebook untouched until a decision.
+            guard last.atMs == nil, let u = course?.uec, u.checked.isEmpty,
+                  u.index == 0, u.directive == nil, exercise?.method == "UEC 1" else { return nil }
+            last.timerMinutes = 25
+        }
+        return last
+    }
+
+    // A stale tap after a lesson switch or transfer must not start a different task.
+    @discardableResult mutating func respondToTimer(_ id:UUID, start:Bool, now:Date = Date()) -> Bool {
+        guard let entry = timerOffer, entry.id == id, let minutes = entry.timerMinutes else { return false }
+        if start {
+            var c = course ?? Course()
+            var timer = c.timer ?? StudyTimer()
+            guard timer.update(.start, at:now, targetMinutes:minutes) else { return false }
+            c.timer = timer
+            course = c
+        }
+        entries[entries.count - 1].timerMinutes = minutes
+        entries[entries.count - 1].timerChoice = start ? "started" : "dismissed"
+        return true
+    }
+
+    mutating func apply(_ r: Reply, action: Action, now: Date = Date()) {
         guard !r.message.isEmpty, r.message != "SILENT" else { return }
-        entries.append(Entry(coach:true,text:r.message))
+        let target = allowsTimerOffer(action) ? r.timerMinutes?.value : nil
+        entries.append(Entry(coach:true,text:r.message,atMs:StudyTimer.milliseconds(now),
+                             origin:"coach",activity:action.rawValue,timerMinutes:target))
         guard !action.passive, action != .ask, action != .hint else { return }
         if let p = r.plan, !p.isEmpty { plan = p }
         if let f = r.focus, !f.isEmpty { focus = f }
@@ -138,6 +202,9 @@ extension Lesson {
     }
 }
 enum Doctrine {
+    static let optionalTimer = """
+    Usually omit timing. Only for an independent exam-style problem, retrieval check or fluency drill where pacing will teach us something, you may include a top-level "timerMinutes" integer from 1 to 180. Choose a realistic target within the planned task time. Never time a new explanation, hint, guided step or feedback. Do not infer a target from a lesson estimate. This is optional. Never claim a timer started or require the learner to use it.
+    """
     static let shared = """
     Teach any subject for deep, transferable understanding. Fit vocabulary to demonstrated understanding.
     Work one reasoning step at a time. Ask one short, diagnostic question, then wait. Use a concise example before abstraction.
@@ -178,6 +245,7 @@ enum Doctrine {
         Output a single JSON object, no fences. Put "message" FIRST (plain text, use "SILENT" if no intervention), then optional keys:
         "ready" boolean only when diagnostic evidence suffices, "plan" complete array of short step strings, "focus" current step string.
         Only on a submission that independently demonstrates understanding include "claim" (exact prior wording if known), "because" (premises and reasoning), "evidence" (learner's demonstration), "recalled" (true only for unaided retrieval). Never credit a guess.
+        \(l.allowsTimerOffer(a) ? optionalTimer : "")
         """
     }
 }
