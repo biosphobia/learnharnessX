@@ -13,6 +13,7 @@ import {pendingOffer} from "../src/core/android-study/stopwatch";
 import {StudyProgress} from "./study-progress";
 
 import {ArrowDownUp, ArrowUp, BookOpen, ChevronDown, LoaderCircle, PenLine, Search, Settings, X} from "lucide-react";
+import coach from "../src/core/android-study/version.json";
 import {DeskTitle, ExchangeHistory, StudyNavigation} from "./study-desk";
 import {usePracticeDraft} from "./use-practice-draft";
 import "./study-desk.css";
@@ -290,7 +291,7 @@ export default function AndroidStudy() {
 
 			<main>
 				<header className="head">
-					<DeskTitle version="0.9.10"/>
+					<DeskTitle version={process.env.NEXT_PUBLIC_COACH_VERSION || coach.version}/>
                     <button aria-expanded={sync} onClick={()=>setSync(!sync)}><ArrowDownUp size={16}/>Sync</button>
                     {!running&&<button aria-label="Settings" className="settings-btn" onClick={()=>settings.open("keys")}><Settings size={20}/></button>}
                 </header>

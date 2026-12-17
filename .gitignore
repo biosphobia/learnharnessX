@@ -29,3 +29,10 @@ xai-credentials.json*
 
 # dev-fresh launcher scratch (fresh-user sim): disposable per launch
 .fresh-data/
+
+# Android app signing identities are private, including standalone Coach.
+*.jks
+*.p12
+*.keystore
+*.apk
+*.apk.idsig

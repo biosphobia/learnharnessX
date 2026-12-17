@@ -5,11 +5,15 @@ plugins {
 	id("org.jetbrains.kotlin.android")
 }
 
-// One version for every platform: the repo-root package.json.
-val appVersion: String = (JsonSlurper().parse(rootProject.file("../package.json")) as Map<*, *>)["version"] as String
-val versionParts = appVersion.split("-")[0].split(".").map { it.toInt() }
-
+// Keep the original Android app on package.json. Standalone Coach has a
+// separate release line and a monotonically increasing CI build number.
 val coachStandalone = project.hasProperty("coachStandalone")
+val coachUnsigned = coachStandalone && project.hasProperty("coachUnsigned")
+val versionFile = if (coachStandalone) "../src/core/android-study/version.json" else "../package.json"
+val appVersion = (JsonSlurper().parse(rootProject.file(versionFile)) as Map<*, *>)["version"] as String
+val versionParts = appVersion.split("-")[0].split(".").map { it.toInt() }
+val coachBuild = if (coachStandalone) providers.gradleProperty("coachBuild").orElse("0").get().toInt() else 0
+require(coachBuild in 0..1000000000)
 
 android {
 	namespace = "ai.learnharness.android"
@@ -20,8 +24,8 @@ android {
 		manifestPlaceholders["appLabel"] = if (coachStandalone) "Coach Study" else "@string/app_name"
 		minSdk = 26
 		targetSdk = 35
-		versionName = appVersion
-		versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+		versionName = if (coachBuild == 0) appVersion else "$appVersion+$coachBuild"
+		versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2] + coachBuild
 		// Identifies the shell and Node runtime this APK carries. A release
 		// with the same fingerprint can update the app by replacing the
 		// server payload alone. scripts/build-android.mjs computes it.
@@ -32,7 +36,7 @@ android {
 	}
 
 	// The release key never lives in the repository: see docs/android.md.
-	val releaseKeystore: String? = System.getenv("LH_ANDROID_KEYSTORE")
+	val releaseKeystore: String? = if (coachUnsigned) null else System.getenv("LH_ANDROID_KEYSTORE")
 	signingConfigs {
 		if (releaseKeystore != null) {
 			create("release") {
@@ -60,6 +64,13 @@ android {
 	}
 
 	buildTypes {
+		// A temporary runner key can never replace an installed study notebook.
+		debug {
+			if (coachStandalone) {
+				applicationIdSuffix = ".preview"
+				manifestPlaceholders["appLabel"] = "Coach Preview"
+			}
+		}
 		release {
 			isMinifyEnabled = false
 			signingConfig = signingConfigs.findByName("release")
@@ -117,10 +128,11 @@ val checkGeneratedInputs by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(checkGeneratedInputs) }
 
-// An unsigned release APK cannot be installed, let alone update anything.
+// Only a standalone CI intermediate can be unsigned. GitHub signs it on
+// a separate runner and verifies the expected certificate before delivery.
 tasks.matching { it.name.startsWith("assemble") && it.name.endsWith("Release") }.configureEach {
 	doFirst {
-		if (System.getenv("LH_ANDROID_KEYSTORE") == null) {
+		if (!coachUnsigned && System.getenv("LH_ANDROID_KEYSTORE") == null) {
 			throw GradleException("Release builds need the signing key: set LH_ANDROID_KEYSTORE, LH_ANDROID_KEYSTORE_PASSWORD, LH_ANDROID_KEY_ALIAS and LH_ANDROID_KEY_PASSWORD (see docs/android.md).")
 		}
 	}

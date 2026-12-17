@@ -152,6 +152,23 @@ Use Plugins to search or open Vector studio offline. Build or edit by prompt wit
 
 Select **Include plugins and prompts** on export and **Add plugins** on import for a trusted notebook. Imported code never opens automatically. Identical source is skipped and conflicting variants are kept separately. Transfer up to 200 tools. Treat generated tools as unverified demonstrations. Never enter private data into them. Android uses sandboxed frames with restricted resource loading. An unresponsive script can require reopening the app. The original desktop plugin system uses a separate format.
 
+## Automatic Android builds
+
+Every push to `coach/mobile-handoff` starts [Coach Android APK](https://github.com/biosphobia/learnharnessX/actions/workflows/coach-android.yml). Open the newest successful run and follow the APK link in the job summary. GitHub stores the APK as a direct download for 30 days. The app and APK version include the workflow run number. Re-running the same commit reuses that build number. This workflow does not change the original LearnHarness release feed.
+
+- **Coach Preview** installs alongside Coach Study as `ai.learnharness.coach.preview` when both signing secrets are absent. A fresh runner uses a new temporary key. Use this copy only for testing. Keep Coach Study installed. Export any work in Preview before removing an earlier Preview build.
+- **Coach Study** installs over the existing standalone app once the original signing identity is configured. Make a backup in Sync first. Use the final **Coach-Study-…-arm64.apk** from the signing job. The short-lived signing input is unsigned and cannot be installed.
+- A partial configuration or a mismatched certificate fails the workflow. Only trusted maintainers should be able to push to this branch. No signing key is used for pull requests. The signing job runs on a separate runner without checking out app code.
+
+To enable in-place updates, use the original, single-entry Coach PKCS#12 backup with its current password. In [Actions secrets](https://github.com/biosphobia/learnharnessX/settings/secrets/actions), set `COACH_KEYSTORE_BASE64` to the base64 encoding of the keystore file and `COACH_KEYSTORE_PASSWORD` to its password. Keep those values out of source, chat, issues and build logs. The following commands run from the private backup directory with GitHub CLI signed in.
+
+```sh
+base64 < coach.p12 | tr -d '\r\n' | gh secret set COACH_KEYSTORE_BASE64 --repo biosphobia/learnharnessX
+gh secret set COACH_KEYSTORE_PASSWORD --repo biosphobia/learnharnessX < pass
+```
+
+Re-run all jobs on the latest trusted push after adding both secrets, or push another commit. Keep the workflow filename stable. For future manual releases, choose a version code above the last installed CI code. The standalone base version lives in `src/core/android-study/version.json`. For a locked runtime package that has disappeared upstream, review a new lock with `node scripts/android/prepare-node-runtime.mjs --update-lock` before committing the new hashes.
+
 ## Rebuild
 
 Use the tools in docs/android.md. A standalone release requires the standalone signing identity in the four LH_ANDROID signing environment variables described there. Keep keys outside the checkout.
@@ -167,7 +184,7 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.10 APK reuses the 0.9.9 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.9-arm64.apk unsigned.apk` with the exact 0.9.9 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.10-arm64.apk aligned.apk`. Keep private signing material outside the repository. The regular Gradle build alone uses the original project version. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.10 APK reuses the 0.9.9 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.9-arm64.apk unsigned.apk` with the exact 0.9.9 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.10-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
 

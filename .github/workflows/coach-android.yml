@@ -1,0 +1,170 @@
+name: Coach Android APK
+run-name: "Coach Android · build #${{ github.run_number }}"
+
+on:
+  push:
+    branches: [coach/mobile-handoff]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coach-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/coach/mobile-handoff'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      mode: ${{ steps.config.outputs.mode }}
+      apk: ${{ steps.config.outputs.apk }}
+      code: ${{ steps.config.outputs.code }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Choose install channel and version
+        id: config
+        env:
+          HAS_KEY: ${{ secrets.COACH_KEYSTORE_BASE64 != '' }}
+          HAS_PASSWORD: ${{ secrets.COACH_KEYSTORE_PASSWORD != '' }}
+        run: |
+          if [[ "$HAS_KEY" != "$HAS_PASSWORD" ]]; then
+            echo "::error::Configure both Coach signing secrets or remove the incomplete pair."
+            exit 1
+          fi
+          mode=preview
+          if [[ "$HAS_KEY" == true ]]; then mode=release; fi
+          node scripts/android/coach-ci.mjs env "$mode"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - name: Prepare SDK and runtime packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patchelf binutils xz-utils zip
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || ! -e "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - name: Cache pinned ARM64 dependencies
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: android/.node-runtime-cache/arm64-v8a/*.deb
+          key: coach-arm64-v1-${{ hashFiles('android/node-runtime.lock.json') }}
+      - name: Prepare the verified Android Node runtime
+        run: node scripts/android/prepare-node-runtime.mjs arm64-v8a
+      - run: npm ci
+      - run: npm run plugins:setup
+      - name: Check shared figure engine and study behavior
+        run: |
+          node scripts/android/coach-figures.mjs --check
+          node --import tsx --test --test-concurrency=3 tests/coach-ci.test.mjs tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,study-progress,study-session,timer-offers,mock-batches,practice-draft}.test.ts
+          python3 curriculum/test_syllabus.py
+      - name: Package Coach and test the Android shell
+        run: |
+          npm run build
+          node scripts/build-server.mjs
+          node scripts/android/build-payload.mjs
+          node scripts/android/coach-ci.mjs build "$COACH_MODE"
+          python3 scripts/android/check-coach-payload.py android/app/build/coach/*.apk
+          if [[ "$COACH_MODE" == preview ]]; then
+            apksigner verify --verbose "android/app/build/coach/$COACH_APK"
+          fi
+      - name: Upload installable preview
+        if: steps.config.outputs.mode == 'preview'
+        id: preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: android/app/build/coach/Coach-Preview-*.apk
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+      - name: Preview download
+        if: steps.config.outputs.mode == 'preview'
+        env:
+          URL: ${{ steps.preview.outputs.artifact-url }}
+        run: |
+          echo "### [$COACH_APK]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Installs separately as **Coach Preview**. Keep your current Coach Study app. This temporary build uses a runner key. Use the two Coach signing secrets for in-place updates." >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "android/app/build/coach/$COACH_APK" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage unsigned package for isolated signing
+        if: steps.config.outputs.mode == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coach-signing-input
+          path: android/app/build/coach/unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  sign:
+    needs: build
+    if: needs.build.outputs.mode == 'release' && github.ref == 'refs/heads/coach/mobile-handoff'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      APK: ${{ needs.build.outputs.apk }}
+      CODE: ${{ needs.build.outputs.code }}
+    steps:
+      # Never check out or run app source, Gradle or npm in this job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: coach-signing-input
+          path: input
+      - name: Verify the unsigned Coach package
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          [[ "$APK" =~ ^Coach-Study-[0-9.]+-[0-9]+-arm64\.apk$ ]]
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging input/unsigned.apk > "$RUNNER_TEMP/manifest.txt"
+          grep -F "package: name='ai.learnharness.coach' versionCode='$CODE'" "$RUNNER_TEMP/manifest.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/manifest.txt"
+      - name: Sign and require the existing Coach Study certificate
+        env:
+          STORE: ${{ secrets.COACH_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.COACH_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/coach.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 --decode > "$key"
+          unset STORE
+          apksigner sign --ks "$key" --ks-type PKCS12 --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --out "$APK" input/unsigned.apk
+          unset STORE_PASS
+          apksigner verify --print-certs "$APK" > "$RUNNER_TEMP/coach-certs"
+          grep -Fx "Signer #1 certificate SHA-256 digest: 1128b282e2a71fca574b76cf5e4c3eb0514cdd33715793b871b7f0df5b7a7c51" "$RUNNER_TEMP/coach-certs"
+          apksigner verify --min-sdk-version 36 --max-sdk-version 36 "$APK"
+      - name: Upload signed Coach Study update
+        id: update
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ needs.build.outputs.apk }}
+          archive: false
+          overwrite: true
+          retention-days: 30
+          if-no-files-found: error
+      - name: Update download
+        env:
+          URL: ${{ steps.update.outputs.artifact-url }}
+        run: |
+          echo "### [$APK]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Coach Study ARM64 · version code $CODE · verified update signature. Back up your notebook, then install over the existing app." >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$APK" >> "$GITHUB_STEP_SUMMARY"
