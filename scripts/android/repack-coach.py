@@ -1,13 +1,13 @@
-"""Package the signed 0.9.9 shell with the Coach 0.9.10 study payload. Run from repo root, then zipalign and sign."""
+"""Package the signed 0.9.10 shell with the Coach 0.9.11 study payload. Run from repo root, then zipalign and sign."""
 import hashlib
 import pathlib
 import struct
 import sys
 import zipfile
 
-SOURCE_SHA256 = "53ed646f27ed97e8dd24fa00a8d371b22dbbb9aad1e5022273c1ce72742c243a"
-OLD_VERSION, NEW_VERSION = "0.9.9", "0.9.10"
-OLD_CODE, NEW_CODE = 9009, 9010
+SOURCE_SHA256 = "c1ab3fd496fe2a5dfbe1eb6c936b0a5e9b575c59ce63140e1c3fc5a1b25da18b"
+OLD_VERSION, NEW_VERSION = "0.9.10", "0.9.11"
+OLD_CODE, NEW_CODE = 9010, 9011
 
 
 def manifest(raw):
@@ -56,7 +56,7 @@ def manifest(raw):
 
 def repack(src, dst):
     if src.resolve() == dst.resolve() or hashlib.sha256(src.read_bytes()).hexdigest() != SOURCE_SHA256:
-        raise ValueError("Expected the original 0.9.9 APK and a separate output path")
+        raise ValueError(f"Expected the original {OLD_VERSION} APK and a separate output path")
     with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as out:
         for info in old.infolist():
             name = info.filename

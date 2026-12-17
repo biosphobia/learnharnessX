@@ -88,3 +88,79 @@ struct Failure: LocalizedError {
     let errorDescription: String?
     init(_ message:String) { errorDescription = message }
 }
+
+// Error bodies can echo notebook data. Only map known codes to fixed local copy.
+enum CoachResponse {
+    case delta(String), completed, other
+
+    static func network(_ error:URLError) -> Failure {
+        switch error.code {
+        case .notConnectedToInternet, .dataNotAllowed: return Failure("ChatGPT is offline on this device. Check Wi-Fi or cellular data.")
+        case .cannotFindHost, .dnsLookupFailed: return Failure("Could not find the ChatGPT server. Try another network.")
+        case .timedOut: return Failure("ChatGPT timed out. Retry once your connection is stable.")
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
+            return Failure("Could not verify the ChatGPT connection. Check the device clock and network.")
+        default: return Failure("The connection to ChatGPT was interrupted. Check your network and retry.")
+        }
+    }
+
+    private static func rejected(_ status:Int?, _ body:[String:Any]) -> Failure {
+        let error = body["error"] as? [String:Any] ?? body
+        let code = (error["code"] as? String ?? error["type"] as? String ?? "").lowercased()
+        let suffix = status.map { " (HTTP \($0))" } ?? ""
+        func issue(_ message:String) -> Failure { Failure(message + suffix) }
+        if status == 401 || code == "invalid_grant" { return issue("Reconnect ChatGPT in Settings.") }
+        if status == 413 || code == "request_too_large" || code == "context_length_exceeded" {
+            return issue("This request is too large. Try smaller photos or shorten the material.")
+        }
+        if code.hasSuffix("usage_limit_exceeded") || code == "insufficient_quota" {
+            return issue("ChatGPT usage limit reached. Check plan or workspace usage before retrying.")
+        }
+        if status == 429 || code == "rate_limit_exceeded" {
+            return issue("ChatGPT is limiting requests. Wait before retrying and check usage if it continues.")
+        }
+        if status == 403 || code == "permission_denied" || code == "insufficient_scope" {
+            return issue("Check ChatGPT plan permissions and workspace access in Settings.")
+        }
+        if status == 404 || code == "model_not_found" || code == "unsupported_model" {
+            return issue("Refresh the model list in Settings and choose an available model.")
+        }
+        if code.contains("image") || code == "invalid_base64" {
+            return issue("ChatGPT rejected an image. Check the selected model supports photos and reattach a clear JPEG.")
+        }
+        if status == 408 || (status ?? 0) >= 500 || code == "server_error" || code == "overloaded" {
+            return issue("ChatGPT is temporarily unavailable. Try again in a few minutes.")
+        }
+        if code == "unsupported_parameter" || code == "unsupported_value" {
+            return issue("This model rejected a request setting. Check the selected model in Settings.")
+        }
+        return issue("ChatGPT could not process this request. Check the model and attachments.")
+    }
+
+    static func http(_ status:Int, body:Data) -> Failure {
+        let data = try? JSONSerialization.jsonObject(with:body) as? [String:Any]
+        return rejected(status, data ?? [:])
+    }
+
+    static func event(_ line:String) throws -> CoachResponse {
+        guard line.hasPrefix("data:") else { return .other }
+        let interrupted = Failure("ChatGPT returned an incomplete reply. Try again.")
+        guard let obj = try? JSONSerialization.jsonObject(with:Data(line.dropFirst(5).utf8)) as? [String:Any],
+              let type = obj["type"] as? String else { throw interrupted }
+        let response = obj["response"] as? [String:Any] ?? [:]
+        if type == "error" || obj["error"] is [String:Any] { throw rejected(nil, obj) }
+        if type == "response.failed" || response["error"] is [String:Any] { throw rejected(nil, response) }
+        switch type {
+        case "response.incomplete", "response.cancelled": throw interrupted
+        case "response.completed":
+            guard response["status"] as? String == "completed",
+                  response["error"] == nil || response["error"] is NSNull else { throw interrupted }
+            return .completed
+        case "response.output_text.delta":
+            guard let delta = obj["delta"] as? String else { throw interrupted }
+            return .delta(delta)
+        default: return .other
+        }
+    }
+}

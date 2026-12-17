@@ -86,9 +86,43 @@ func validateID(_ jwt:String, client:String, nonce:String) async throws -> Strin
     func requestBody(_ payload:Object, effort:CoachEffort) throws -> Data {
         let id = payload["model"] as? String ?? ""
         let supported = efforts[id]
-        let data = try JSONSerialization.data(withJSONObject:effort.payload(payload,supported:supported))
+        let data = try JSONSerialization.data(withJSONObject:effort.payload(payload,supported:supported),options:.withoutEscapingSlashes)
         lastEffort = effort.resolved(model:id,supported:supported)?.label ?? "Model default"
         return data
+    }
+    // All Coach paths wait for a successful terminal event before saving changes.
+    func respond(_ payload:Object, effort:CoachEffort, timeout:TimeInterval, onText:(String)throws->Void) async throws {
+        do {
+            let access = try await token()
+            try Task.checkCancellation()
+            var req = URLRequest(url:URL(string:resource+"/responses")!)
+            req.httpMethod = "POST"
+            req.timeoutInterval = timeout
+            req.setValue("Bearer "+access,forHTTPHeaderField:"Authorization")
+            req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            req.httpBody = try requestBody(payload,effort:effort)
+            let (bytes,response) = try await URLSession.shared.bytes(for:req)
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure("Invalid ChatGPT response.") }
+            guard status == 200 else {
+                var body = Data()
+                do {
+                    for try await byte in bytes.prefix(16384) { body.append(byte) }
+                } catch { try Task.checkCancellation() }
+                throw CoachResponse.http(status,body:body)
+            }
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                switch try CoachResponse.event(line) {
+                case .delta(let text): try onText(text)
+                case .completed: return
+                case .other: continue
+                }
+            }
+            throw Failure("The ChatGPT response ended early. Try again.")
+        } catch let error as URLError {
+            try Task.checkCancellation()
+            throw CoachResponse.network(error)
+        }
     }
     @Published var model = UserDefaults.standard.string(forKey:"model") ?? "gpt-6.3-astra"
     @Published var status = ""

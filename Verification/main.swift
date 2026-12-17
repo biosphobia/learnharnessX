@@ -29,6 +29,35 @@ for ch in #"""
 """# { read += stream.feed(String(ch)) ?? "" }
 let result = try stream.finish()
 precondition(read == "Check 3.14 first." && result.message == stream.visible)
+// A complete-looking partial answer must never be committed on a failed event.
+guard case .delta("数学") = try CoachResponse.event(#"data: {"type":"response.output_text.delta","delta":"数学"}"#),
+      case .completed = try CoachResponse.event(#"data: {"type":"response.completed","response":{"status":"completed","error":null}}"#)
+else { fatalError("Missing response") }
+for (event, expected) in [
+    (#"{"type":"response.failed","response":{"error":{"code":"invalid_image","message":"PRIVATE"}}}"#, "image"),
+    (#"{"type":"error","code":"subscription_sharing_workplace_individual_usage_limit_exceeded","message":"PRIVATE"}"#, "usage limit"),
+    (#"{"type":"response.completed","response":{"status":"completed","error":{"code":"server_error"}}}"#, "temporarily"),
+    (#"{"type":"response.completed","response":{"status":"failed"}}"#, "incomplete"),
+    (#"{"type":"response.incomplete"}"#, "incomplete"),
+    (#"{"type":"response.completed"}"#, "incomplete"),
+    ("PRIVATE", "incomplete")
+] {
+    do { _ = try CoachResponse.event("data: " + event); fatalError("Failed response accepted") }
+    catch let error as Failure {
+        precondition(error.localizedDescription.contains(expected) && !error.localizedDescription.contains("PRIVATE"))
+    }
+}
+for (status, code, expected) in [
+    (400,"invalid_image_format","image"), (401,"","Reconnect"), (403,"","permissions"),
+    (404,"","model list"), (413,"","too large"), (429,"rate_limit_exceeded","limiting"),
+    (429,"insufficient_quota","usage limit"), (503,"","temporarily"), (400,"PRIVATE","attachments")
+] {
+    let data = try JSONSerialization.data(withJSONObject:["error":["code":code,"message":"PRIVATE"]])
+    let text = CoachResponse.http(status,body:data).localizedDescription
+    precondition(text.contains(expected) && text.contains("HTTP \(status)") && !text.contains("PRIVATE"))
+}
+precondition(CoachResponse.network(URLError(.timedOut)).localizedDescription.contains("timed out"))
+print("PASS: redacted ChatGPT failures, usage vs rate limits and terminal stream checks")
 var p = Preferences()
 p.overrides["Practice"] = "Special practice instruction"
 precondition(Doctrine.prompt(p,lesson,.next).contains("Special practice instruction"))

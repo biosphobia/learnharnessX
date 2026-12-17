@@ -3,28 +3,15 @@ import PencilKit
 
 @MainActor enum ExamService {
     static func request<T:Decodable>(_ type:T.Type,account:Account,instructions:String,text:String,images:[Data],effort:CoachEffort = .xhigh) async throws -> T {
-        let token = try await account.token()
-        var req = URLRequest(url:URL(string:"https://api.openai.com/v1/responses")!)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 200
-        req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
-        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
         var content:[Object] = [["type":"input_text","text":text]]
         for data in images { content.append(["type":"input_image","image_url":"data:image/jpeg;base64,"+data.base64EncodedString()]) }
         let payload:Object = ["model":account.model,"instructions":instructions,"input":[["role":"user","content":content]],"store":false,"stream":true]
-        req.httpBody = try account.requestBody(payload,effort:effort)
-        let (stream,response) = try await URLSession.shared.bytes(for:req)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure("Exam request failed. Check model access and file size.") }
         var output = ""
-        for try await line in stream.lines {
-            try Task.checkCancellation()
-            guard line.hasPrefix("data:"),let event = try? object(Data(line.dropFirst(5).utf8)) else { continue }
-            if event["type"] as? String == "response.output_text.delta" { output += event["delta"] as? String ?? "" }
-            if event["type"] as? String == "response.completed", let a = output.firstIndex(of:"{"),let b = output.lastIndex(of:"}"),a < b {
-                return try JSONDecoder().decode(T.self,from:Data(output[a...b].utf8))
-            }
-        }
-        throw Failure("Incomplete exam response. Try again.")
+        try await account.respond(payload,effort:effort,timeout:200) { output += $0 }
+        guard let a = output.firstIndex(of:"{"),let b = output.lastIndex(of:"}"),a < b,
+              let result = try? JSONDecoder().decode(T.self,from:Data(output[a...b].utf8))
+        else { throw Failure("Incomplete exam response. Try again.") }
+        return result
     }
     static func create(_ s:Session,count:Int,minutes:Int,source:Resource?,key:Resource?) async throws -> MockExam {
         let directions = """

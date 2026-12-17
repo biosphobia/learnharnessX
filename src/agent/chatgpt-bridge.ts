@@ -1,11 +1,11 @@
-import type { Model } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
 import { onWebSubscriptionPacket, webSubscriptionRequest, webSubscriptionsEnabled } from "./subscription-runtime.ts";
 import type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
 import type { AdmissionScope, NoDispatchKind } from "./chatgpt-request-cycle.ts";
 export type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
 export interface Stamp { epoch: number; authorityRevision: number; revision: number }
 interface StatusValue extends Stamp { status: ChatGPTStatus }
-interface ModelsValue extends StatusValue { accountId: string | null; models: { id: string; name: string }[] }
+interface ModelsValue extends StatusValue { accountId: string | null; models: { id: string; name: string; efforts?: string[] }[] }
 interface LeaseValue extends Stamp { accessToken: string; accountId: string }
 interface Pending { op: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
 interface BridgeState {
@@ -112,6 +112,22 @@ export async function chatGPTDenial(scope: AdmissionScope | undefined, controlle
  if (controller.signal.reason === "all" || !chatGPTScopeCurrent(scope)) return "all";
  return !chatGPTBackgroundAllowed() ? "background" : "other";
 }
+/** Account metadata can only narrow the bundled capabilities. In particular,
+ * an Astra alias must not assume every effort supported by its template. */
+function accountEfforts(model: Model<"openai-responses">, efforts?: string[]): Model<"openai-responses"> {
+ if (process.env.LH_ANDROID_HOST !== "1" || !Array.isArray(efforts) || !model.reasoning) return model;
+ const thinkingLevelMap = { ...model.thinkingLevelMap };
+ let compatible = false;
+ for (const level of getSupportedThinkingLevels(model)) {
+  // Compare the actual wire values used by the OpenAI Responses SDK.
+  const wire = thinkingLevelMap[level] ?? (level === "off" ? "none" : level);
+  if (efforts.includes(wire)) compatible = true;
+  else thinkingLevelMap[level] = null;
+ }
+ // No common level: use the model default without sending an explicit effort.
+ return { ...model, thinkingLevelMap, reasoning: compatible };
+}
+
 /** Preserve account order; unknown capabilities/windows are never fabricated. */
 export async function refreshChatGPTModels(supported: Model<"openai-responses">[], notifyCatalogReaders = true): Promise<void> {
  const state = bridge();
@@ -126,7 +142,7 @@ export async function refreshChatGPTModels(supported: Model<"openai-responses">[
    state.catalogAccount = value.accountId;
    state.models = value.models.flatMap((entry) => {
     const known = supported.find((m) => m.id === entry.id && m.api === "openai-responses");
-    return known ? [{ ...known, provider: "chatgpt", name: entry.name, headers: undefined, samplingParams: undefined, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] : [];
+    return known ? [{ ...accountEfforts(known, entry.efforts), provider: "chatgpt", name: entry.name, headers: undefined, samplingParams: undefined, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] : [];
    });
   } catch { if (sequence === state.catalogRequest) clearCatalog(state); }
  })();

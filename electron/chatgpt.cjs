@@ -473,7 +473,14 @@ function createChatGPT({ store, openExternal, fetch: request = process.env.LH_AN
 			}
 			authorized(false, undefined, token.epoch);
 			if (sequence !== catalogSequence || active()?.id !== token.accountId || !Array.isArray(body.models)) throw fail("catalog");
-			const visible = body.models.filter((m) => m && m.visibility === "list" && nonempty(m.slug) && typeof m.display_name === "string").map((m) => ({ id: m.slug, name: m.display_name }));
+			const visible = body.models.filter((m) => m && m.visibility === "list" && nonempty(m.slug) && typeof m.display_name === "string").map((m) => {
+				const entry = { id: m.slug, name: m.display_name };
+				if (process.env.LH_ANDROID_HOST !== "1" || !Array.isArray(m.supported_reasoning_levels)) return entry;
+				// Both strings and { effort, description } occur in the account catalog.
+				// Ignore descriptions and ordering when checking for authority changes.
+				const efforts = m.supported_reasoning_levels.map((level) => typeof level === "string" ? level : level?.effort).filter(nonempty);
+				return { ...entry, efforts: [...new Set(efforts)].sort() };
+			});
 			const changed = JSON.stringify(visible) !== JSON.stringify(catalog);
 			catalog = visible;
 			if (changed) authorityRevision++;

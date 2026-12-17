@@ -94,6 +94,10 @@ export default function AndroidStudy() {
 			);
 			const result = await res.json().catch(()=>{throw Error(res.status===413?"The upload is too large. Choose fewer pages or crop the paper.":"Coach lost the connection. Your answer is still here. Try again.")});
 			if (!res.ok) throw Error(result.error);
+			if (result.tested) {
+				note("Text reply received from " + result.model + ". No study data sent.");
+				return true;
+			}
 			if(result.effort)setLastEffort(result.effort);
 			const next: Ledger = result.db,
 				active = next.courses[next.active]!,
@@ -577,6 +581,8 @@ export default function AndroidStudy() {
 							)}
 							<section>
 								<ChatGPTConnection labelClassName="mint" />
+								<button type="button" onClick={() => void send({ op: "testCoach" })}>Test Coach</button>
+								<small>One short text request to {db.model || "gpt-6.3-astra"}. Uses plan allowance. No photos or study history.</small>
 								<a href="/?sessions=1">All LearnHarness sessions</a>
 							</section>
 							<h1>Study plan</h1>
@@ -656,7 +662,7 @@ export default function AndroidStudy() {
 								</label>
 								<p>
 									Adaptive reasoning · Medium for quick help, High for teaching and checks, Extra High for complex work and exams. Availability depends on the model.
-									{lastEffort && <strong> Last request · {lastEffort==="xhigh"?"Extra High":lastEffort}</strong>}
+									{lastEffort && <strong> Last request · {lastEffort==="xhigh"?"Extra High":lastEffort==="off"?"Model default":lastEffort}</strong>}
 								</p>
 								<p>
 									Coach reads recent messages from the linked session,

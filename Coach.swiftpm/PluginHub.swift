@@ -117,34 +117,18 @@ import JavaScriptCore
         buildTask = Task {
             defer { if generation == id { building = false; status = ""; buildTask = nil } }
             do {
-                let token = try await account.token()
-                try Task.checkCancellation()
-                var req = URLRequest(url:URL(string:"https://api.openai.com/v1/responses")!)
-                req.httpMethod = "POST"
-                req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
-                req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-                req.httpBody = try account.requestBody(payload,effort:.high)
-                req.timeoutInterval = 180
-                let (stream,response) = try await URLSession.shared.bytes(for:req)
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard code == 200 else { throw Failure("Astra request failed (\(code)). Check model access and usage limits.") }
                 var text = ""
-                var done = false
                 var progress = 0
-                for try await line in stream.lines {
+                try await account.respond(payload,effort:.high,timeout:180) { delta in
                     guard generation == id else { return }
-                    guard line.hasPrefix("data:"), let event = try? object(Data(line.dropFirst(5).utf8)) else { continue }
-                    if event["type"] as? String == "response.completed" { done = true; break }
-                    if event["type"] as? String == "response.output_text.delta", let delta = event["delta"] as? String {
-                        text += delta
-                        guard text.utf8.count <= 98000 else { throw Failure("Tool too large. Request a smaller feature.") }
-                        if text.utf8.count / 1000 > progress {
-                            progress = text.utf8.count / 1000
-                            status = "Building · \(progress) KB"
-                        }
+                    text += delta
+                    guard text.utf8.count <= 98000 else { throw Failure("Tool too large. Request a smaller feature.") }
+                    if text.utf8.count / 1000 > progress {
+                        progress = text.utf8.count / 1000
+                        status = "Building · \(progress) KB"
                     }
                 }
-                guard generation == id, done else { throw Failure("Plugin generation interrupted. Try again.") }
+                guard generation == id else { return }
                 let version = try PluginRules.parse(text,prompt:request)
                 #if canImport(JavaScriptCore)
                 // Compile the function body without calling it. DOM execution is WebKit-only.

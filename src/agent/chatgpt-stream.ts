@@ -5,6 +5,8 @@ import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages"
 import { chatGPTAbortController, chatGPTScope, chatGPTScopeCurrent, chatGPTLease, chatGPTDenial } from "./chatgpt-bridge.ts";
 import type { AdmissionScope, ChatGPTDispatchLifecycle } from "./chatgpt-request-cycle.ts";
 import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+import { androidResponses } from "./android-responses.ts";
+import { androidCoachError, studyPayload } from "./android-coach-request.ts";
 
 const USAGE = "https://chatgpt.com/settings/usage";
 export const CHATGPT_IMAGE_BYTE_BUDGET = 30 * 1024 * 1024;
@@ -93,6 +95,8 @@ export function chatGPTStream(background: () => boolean, lifecycle?: ChatGPTDisp
 			let completed = false;
 			let failure = "";
 			let scope: AdmissionScope | undefined;
+			const android = process.env.LH_ANDROID_HOST === "1";
+			let httpStatus: number | undefined;
 			let committed = false;
 			let terminal = false;
 			const check = () => { if (signal.aborted || !scope || !chatGPTScopeCurrent(scope)) throw new Error("cancelled or catalog authority changed"); };
@@ -105,23 +109,26 @@ export function chatGPTStream(background: () => boolean, lifecycle?: ChatGPTDisp
 				check();
 				// NEVER dispatch through Models under openai: that would expose ambient API-key fallback.
 				const transport: Model<"openai-responses"> = { ...logicalModel, api: "openai-responses", provider: "openai", baseUrl: "https://api.openai.com/v1", headers: undefined, samplingParams: undefined, compat: { ...logicalModel.compat, supportsDeveloperRole: true } };
-				const delegate = options?.fetch ?? globalThis.fetch;
+				const delegate = options?.fetch ?? (android ? androidResponses : globalThis.fetch);
 				const source = streamSimple(transport, chatGPTHistory(context, logicalModel), {
 					...options,
 					apiKey: credentials.accessToken,
 					signal,
 					maxRetries: 0,
 					headers: { "OpenAI-Beta": null, ...options?.headers },
-					fetch: (input, init) => {
+					fetch: async (input, init) => {
 						check();
 						if (committed) throw new Error("ChatGPT does not retry admitted requests");
 						lifecycle?.beforeDispatch(scope!);
 						committed = true;
-						return delegate(input, init);
+						const response = await delegate(input, init);
+						httpStatus = response.status;
+						return response;
 					},
 					onPayload: async (raw, model) => {
 						const replacement = await options?.onPayload?.(raw, model);
-						const payload = chatGPTPayload(replacement === undefined ? raw : replacement, logicalModel.id);
+						const safe = chatGPTPayload(replacement === undefined ? raw : replacement, logicalModel.id);
+						const payload = android && options?.cacheRetention === "none" ? studyPayload(safe) : safe;
 						check();
 						capturePreparedBackgroundPayload(payload, logicalModel);
 						return payload;
@@ -148,7 +155,9 @@ export function chatGPTStream(background: () => boolean, lifecycle?: ChatGPTDisp
 			} catch (err) {
 				if (terminal) return;
 				if (!committed) lifecycle?.noDispatch(await chatGPTDenial(scope, controller, options?.signal?.aborted === true, purpose));
-				partial = { ...partial, stopReason: signal.aborted ? "aborted" : "error", errorMessage: chatGPTStreamError(err instanceof Error ? err.message : "") };
+				const detail = err instanceof Error ? err.message : "";
+				const errorMessage = android ? androidCoachError(detail, committed, httpStatus) : chatGPTStreamError(detail);
+				partial = { ...partial, stopReason: signal.aborted ? "aborted" : "error", errorMessage };
 				output.push({ type: "error", reason: partial.stopReason as "error" | "aborted", error: partial });
 			} finally { release(); output.end(); }
 		})();

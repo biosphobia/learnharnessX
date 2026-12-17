@@ -12,11 +12,11 @@ Coach chooses the effort locally before each request. This uses the existing mod
 
 The rules use the action, text and selected lesson. They cannot inspect an image before sending it. Include “proof” or “証明” with a handwritten proof to make that intent clear. Higher effort can take longer and use more allowance.
 
-Android adapts to the bundled model capabilities. The Android 6.3 Astra entry uses the 6.2 capability mapping when the account advertises 6.3. On iPad, refresh models for advertised levels. If no levels are supplied, iPad requests the selected effort on Astra and leaves other models at their default. The displayed request does not confirm provider-side effort. A rejected request is not automatically sent again.
+Android uses the reasoning levels shared by the bundled model and the account catalog. Without an advertised list, Coach uses the bundled settings. If the lists have no overlap, Coach leaves the effort to the model. Android only offers the 6.3 Astra entry when the account lists it, using 6.2 as its local capability template. On iPad, refresh models for advertised levels. If no levels are supplied, iPad requests the selected effort on Astra and leaves other models at their default. The displayed request does not confirm provider-side effort. A rejected request is not automatically sent again.
 
 ## UEC 私費外国人留学生選抜 · 25 February 2027
 
-Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.10 and iPad 0.16 together.
+Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.11 and iPad 0.17 together.
 
 The working target is 390/500 (78%), with 380 as the minimum. Earlier default UEC goals update on load. Custom goal labels and custom percentages are retained. Old English mock submissions stay in history and the two Japanese mocks need separate attempts.
 
@@ -91,9 +91,15 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 
 ## First session
 
-- On iPad, unzip Coach-iPad-0.16-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
-- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.10. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
+- On iPad, unzip Coach-iPad-0.17-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
+- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.11. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
+
+### If Check my work fails
+
+Keep the draft. In Android 0.9.11, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.
+
+Coach Study and Coach Preview have separate storage. Keep Preview installed if it has unfinished work. An unsent Android answer stays in the source app and blocks Sync. If possible, finish that answer there, then use Sync to import the notebook into Study before making separate progress. For a first assessment with no earlier work to transfer, keep Preview as a backup and reattach the original photos and answer in Study. Sign in again in the receiving app.
 
 ## Switch devices
 
@@ -184,7 +190,7 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.10 APK reuses the 0.9.9 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.9-arm64.apk unsigned.apk` with the exact 0.9.9 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.10-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.11 APK reuses the 0.9.10 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.10-arm64.apk unsigned.apk` with the exact 0.9.10 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.11-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
 
@@ -193,7 +199,7 @@ The figure layout and math parser in src/core/android-study are shared between p
 ## Regression tests
 
 ```sh
-node --import tsx --test tests/android-account.test.cjs tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
+node --import tsx --test tests/android-account.test.cjs tests/{android-coach-request,android-responses,android-effort}.test.ts tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
 bash tests/handoff/run.sh
 python3 curriculum/test_syllabus.py
 ```

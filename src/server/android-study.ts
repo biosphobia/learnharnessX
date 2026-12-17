@@ -114,6 +114,8 @@ export async function androidStudy(req: Request) {
 			const model=chatGPTModels().find(m=>m.id===id);
 			if (!model)
 				throw Error("Connect ChatGPT in Settings and choose an available model in Plan. " + id + " is unavailable.");
+			if (images.length && !model.input.includes("image"))
+				throw Error("This model accepts text only. Choose a model that accepts photos in Plan.");
 			const thinkingLevel=clampThinkingLevel(model,requested);
 			effort=thinkingLevel;
 			const { inference } = createPluginInference({
@@ -122,6 +124,7 @@ export async function androidStudy(req: Request) {
 			});
 			const reply = await inference.complete({
 				purpose: "user",
+				options: { cacheRetention: "none" },
 				model: { provider: "chatgpt", id, thinkingLevel },
 				context: {
 					systemPrompt: system,
@@ -178,6 +181,13 @@ export async function androidStudy(req: Request) {
 		} else {
 			const body = await req.json();
 			switch (body.op) {
+				case "testCoach": {
+					// One explicit, stateless check. Never include notebook or draft data,
+					// count this as a lesson, or touch the current revision or timer.
+					const reply = await complete("This is a connectivity test. Respond with OK.", "Test", []);
+					if (!reply.trim()) return failure("ChatGPT returned an empty reply. Try again later.");
+					return Response.json({ tested: true, model: db.model || "gpt-6.3-astra" });
+				}
                 case "timer": changeTimer(c,body,at,randomUUID());break;
                 case "oral": startOral(db,body.index,at); break;
                 case "oralStop": stopOral(c,at); break;

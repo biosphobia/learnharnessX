@@ -461,35 +461,15 @@ import PencilKit
                 }
             }
             do {
-                let token = try await account.token()
-                try Task.checkCancellation()
-                var req = URLRequest(url:URL(string:"https://api.openai.com/v1/responses")!)
-                req.httpMethod = "POST"
-                req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
-                req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-                req.httpBody = try account.requestBody(payload,effort:effort)
-                req.timeoutInterval = effort == .xhigh ? 240 : 120
-                let (bytes,response) = try await URLSession.shared.bytes(for:req)
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard status == 200 else {
-                    throw Failure(status == 429 ? "Plan limit reached. Pause live feedback and retry later." : "Coach request failed (\(status)). Check your connection and selected model in Settings.")
-                }
                 var stream = MessageStream()
-                var completed = false
-                for try await line in bytes.lines {
+                try await account.respond(payload,effort:effort,timeout:effort == .xhigh ? 240 : 120) { delta in
                     guard runID == id, action != .observe || snapshot == boardChange else { return }
-                    guard line.hasPrefix("data:"), let evt = try? object(Data(line.dropFirst(5).utf8)) else { continue }
-                    let type = evt["type"] as? String
-                    if type == "response.completed" { completed = true; break }
-                    if type == "response.output_text.delta", let delta = evt["delta"] as? String {
-                        let sentence = stream.feed(delta)
-                        if action != .observe {
-                            streaming = stream.display
-                            if let sentence, prefs.readAloud, !muted, voice.transcript.isEmpty { voice.speak(sentence,prefs) }
-                        }
+                    let sentence = stream.feed(delta)
+                    if action != .observe {
+                        streaming = stream.display
+                        if let sentence, prefs.readAloud, !muted, voice.transcript.isEmpty { voice.speak(sentence,prefs) }
                     }
                 }
-                guard completed else { throw Failure("Coach was interrupted. Try again.") }
                 let reply = try stream.finish()
                 guard runID == id, action != .observe || snapshot == boardChange else { return }
                 if reply.message == "SILENT" { return }
