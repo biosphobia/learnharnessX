@@ -1,9 +1,10 @@
 """Package the signed 0.9.11 shell with the Coach 0.9.12 study payload. Run from repo root, then zipalign and sign."""
+import argparse
 import hashlib
 import pathlib
 import struct
-import sys
 import zipfile
+import zlib
 
 SOURCE_SHA256 = "acebaea2c33fe62d1d97d9beae7e053cd7aa191cd896c17580a1ea6c1bb95ca6"
 OLD_VERSION, NEW_VERSION = "0.9.11", "0.9.12"
@@ -54,7 +55,36 @@ def manifest(raw):
     return bytes(data)
 
 
-def repack(src, dst):
+def focus_identity(name, data):
+    """Separate install for devices with an existing incompatible Coach package.
+
+    Only for the exact shell pinned above. Keep the Kotlin namespace and launcher
+    classes intact. The package in the resource table, provider authority and
+    signature permission must all agree with the new application ID.
+    """
+    def replace(raw, original, updated, encoding, expected):
+        old, new = original.encode(encoding), updated.encode(encoding)
+        if len(old) != len(new) or raw.count(old) != expected or new in raw:
+            raise ValueError(f"Unexpected identity in {name}")
+        return raw.replace(old, new)
+
+    old, new = "ai.learnharness.coach", "ai.learnharness.focus"
+    if name == "AndroidManifest.xml":
+        data = replace(data, old, new, "utf-16le", 3)
+        return replace(data, "Coach Study", "Coach Focus", "utf-16le", 1)
+    if name == "resources.arsc":
+        return replace(data, old, new, "utf-16le", 1)
+    if name == "classes.dex":
+        # The single BuildConfig string retains its position in the sorted
+        # DEX string table. Recompute both file integrity fields in order.
+        data = bytearray(replace(data, old, new, "ascii", 1))
+        data[12:32] = hashlib.sha1(data[32:]).digest()
+        struct.pack_into("<I", data, 8, zlib.adler32(data[12:]))
+        return data
+    return data
+
+
+def repack(src, dst, focus=False):
     if src.resolve() == dst.resolve() or hashlib.sha256(src.read_bytes()).hexdigest() != SOURCE_SHA256:
         raise ValueError(f"Expected the original {OLD_VERSION} APK and a separate output path")
     with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as out:
@@ -68,10 +98,16 @@ def repack(src, dst):
                 data = manifest(old.read(info))
             else:
                 data = old.read(info)
+            if focus:
+                data = focus_identity(name, data)
             info.extra = b""
             out.writestr(info, data)
 
 
 if __name__ == "__main__":
-    src, dst = sys.argv[1:]
-    repack(pathlib.Path(src), pathlib.Path(dst))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("src", type=pathlib.Path)
+    parser.add_argument("dst", type=pathlib.Path)
+    parser.add_argument("--focus", action="store_true", help="Build a separate Coach Focus installation with its own storage")
+    args = parser.parse_args()
+    repack(args.src, args.dst, args.focus)

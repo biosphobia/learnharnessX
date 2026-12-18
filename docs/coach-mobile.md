@@ -98,6 +98,14 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 - On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.12. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
 
+### If Android refuses the install
+
+Keep the installed copy and its storage. Each GitHub Preview build uses a temporary signing key, so Android can reject it over another Preview. Use a signed Study APK to update Coach Study or to install alongside Preview.
+
+If the Study installer also reports a conflict, **Coach Focus** can coexist with both apps. It has a separate app ID and starts with an empty notebook. Finish any unsent answer in the original app if possible. Export a notebook in Sync, import it into Focus before starting a new course and check the history. Reconnect ChatGPT in Plan. Drafts stay in the original installation. For future in-place updates to Focus use a newer Focus APK signed with the same key.
+
+For maintainers, the optional `--focus` flag on the standalone repack command below selects `ai.learnharness.focus`. Apply the same alignment, signing and payload checks as for Study. The default output remains Study. Check the package, startup authority and custom permission with `aapt dump xmltree` before distribution.
+
 ### If Check my work fails
 
 Keep the draft. In Android 0.9.12, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.

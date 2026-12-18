@@ -105,7 +105,7 @@ jobs:
           URL: ${{ steps.preview.outputs.artifact-url }}
         run: |
           echo "### [$COACH_APK]($URL)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Installs separately as **Coach Preview**. Keep your current Coach Study app. This temporary build uses a runner key. Use the two Coach signing secrets for in-place updates." >> "$GITHUB_STEP_SUMMARY"
+          echo "**First install of Coach Preview only.** Each runner uses a temporary signing key. Android can reject this APK if you already have Preview installed. Keep that app and its drafts. For ongoing study, use a signed Coach Study build and transfer completed work through Sync." >> "$GITHUB_STEP_SUMMARY"
           sha256sum "android/app/build/coach/$COACH_APK" >> "$GITHUB_STEP_SUMMARY"
       - name: Stage unsigned package for isolated signing
         if: steps.config.outputs.mode == 'release'
