@@ -1,0 +1,130 @@
+name: Publish signed Coach Focus 0.9.12
+on:
+  push:
+    branches: [coach/publish-focus-0.9.12]
+    paths: [.github/workflows/publish-coach-focus.yml]
+
+permissions: {}
+
+concurrency:
+  group: publish-coach-focus-0.9.12
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    if: github.repository == 'biosphobia/learnharnessX' && github.ref == 'refs/heads/coach/publish-focus-0.9.12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      GH_REPO: biosphobia/learnharnessX
+      FILE: Coach-Focus-0.9.12-arm64.apk
+      TAG: coach-focus-0.9.12
+      SOURCE: f4094b46aaf080755c9ab58f2e01aa5db6d89b5e
+      DIGEST: 6b2f0b8d4e394dad5af61e62b88c22b764d1a495a3f9dd55d575a7b867131278
+    steps:
+      # The staged objects contain only the signed APK. No checkout, signing
+      # key or learner data is needed. Keep binary files out of source history.
+      - name: Assemble the signed APK from staged Git objects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r oid; do
+            [[ "$oid" =~ ^[0-9a-f]{40}$ ]]
+            for attempt in 1 2 3; do
+              if gh api "repos/$GH_REPO/git/blobs/$oid" --jq .content | base64 -d > part && [[ "$(git hash-object part)" == "$oid" ]]; then
+                break
+              fi
+              sleep 3
+            done
+            test "$(git hash-object part)" = "$oid"
+            cat part >> "$FILE"
+          done <<'OBJECTS'
+          e578aed1a882070389dba3ceb47559957f56fb40
+          f5b685cbdf9a7c21d37ea195c2a0ad29fb6c5511
+          bfcf515d4408e5d844978431f700928dc94c5dcb
+          ff69b03629666f58333a9b8bcf5b0aada3d9463a
+          b1b7b66bcab646873b61d8ea767a46d9078137d8
+          1afc5ac078eb8f3320df820ad0f53a6ae6a1162e
+          fa84d406540096793170141d848240909e7b9dca
+          b634157ef250d30f1d88877ed4f394a470723c66
+          e11d31fbc0cffe52ef11b54a4513f50ca6243e1e
+          a91b5e5481f0eec4ab4e1dce6b60f9a268db9db5
+          c80c022a9297df8b4e9180f3ed8510dca8c6df1d
+          3a0d811111e8421a3f6107ecac2ddc4ef14b2ba5
+          0b31a333cc4b6fbf850c419d5e87ab2a9542d7fe
+          92044cf77df28e620a82811d5f02a5ff0aab3785
+          496d2cad837493d27bbe55f64f15faef5b07d49e
+          b352fc5965fbb91471eb7afc0066700f3c696775
+          1286e6da0b5323deaba95e9e5b0402fbf6a7b7b6
+          e774cca8b03d3cadef0b46c46a2d42fa0cac4d31
+          26b3405ac9b5a92d21aafe6496c07a9ca8bc7019
+          a40694cb89972809f5f229eba66ee28a0ff1cb1a
+          18a522be2bf94278db96f15f772e87aa7a371fcc
+          14231cb9614d3838d84e68017307b0119c517844
+          108a66317e726858f9e8bbdbc31c3aa1fe305441
+          e93181cbbbec91e4eaabf152b588517195613427
+          056ab8714d3934b838239ee3d76ea829993795e6
+          f8fc2046d2e9a9c0aed5f4d897e86d599d9b4205
+          94a32d8dae1155068af627f4570e82e15b85212c
+          ee643289e7c28dfadc047f536ba9541759099c5b
+          ab9b239a681e864a89fa407764b11605f3f8c89c
+          293afd06a2d6d0e1ef741ff500c9902e423be0cf
+          5a18362681712567698db018a4deba91df7d88b4
+          643a4c0aa823a918c908ffae0ebf81e9decf5f92
+          OBJECTS
+          test "$(stat -c %s "$FILE")" = 94817797
+          echo "$DIGEST  $FILE" | sha256sum -c -
+      - name: Check Android install identity and signature
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          tools="$(dirname "$tools")"
+          "$tools/apksigner" verify --print-certs "$FILE" > certs.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 1128b282e2a71fca574b76cf5e4c3eb0514cdd33715793b871b7f0df5b7a7c51' certs.txt
+          "$tools/aapt" dump badging "$FILE" > package.txt
+          grep -F "package: name='ai.learnharness.focus' versionCode='9012' versionName='0.9.12'" package.txt
+          grep -Fx "application-label:'Coach Focus'" package.txt
+          grep -Fx "native-code: 'arm64-v8a'" package.txt
+          "$tools/zipalign" -c -P 16 4 "$FILE"
+      - name: Publish the signed APK as a separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            cat > release.md <<'NOTES'
+          Download **Coach-Focus-0.9.12-arm64.apk** below on your Android phone.
+
+          Coach Focus installs separately from Coach Study and Coach Preview. Keep the app that holds your notebook. Finish any unsent draft there, then use Sync to export your notebook and import it in Focus. Reconnect ChatGPT in Plan. Drafts remain in the original app.
+
+          This build includes subject selection, follow-up questions in the current lesson and optional 1–5 confidence ratings. Requires ARM64 and Android 8 or newer.
+          NOTES
+            printf '\nSHA-256 `%s`\n' "$DIGEST" >> release.md
+            gh release create "$TAG" "$FILE" --title "Coach Focus 0.9.12 for Android" --notes-file release.md --prerelease --latest=false --target "$SOURCE"
+          fi
+          gh release view "$TAG" --json url,isPrerelease,assets --jq '{url,isPrerelease,assets:[.assets[]|{name,size,url}]}'
+      - name: Verify the public phone download without sign-in
+        shell: bash
+        run: |
+          set -euo pipefail
+          link="https://github.com/$GH_REPO/releases/download/$TAG/$FILE"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 4 -o download.apk "$link"
+          echo "$DIGEST  download.apk" | sha256sum -c -
+          cmp "$FILE" download.apk
+          echo "Verified $link"
+          echo "[$FILE]($link)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the verified APK if release publication fails
+        if: failure() && steps.check.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: Coach-Focus-0.9.12-arm64.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
