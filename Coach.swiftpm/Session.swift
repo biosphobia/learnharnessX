@@ -280,7 +280,11 @@ import PencilKit
         let line = (lesson.thoughts.isEmpty ? "" : "\n") + text
         lesson.thoughts += line
     }
-    private func chooseUEC() {
+    func chooseUEC(subjectFocus:String) {
+        guard let u = course.uec, !u.diagnostic, u.oral == nil,
+              UECPace.subjectName(subjectFocus) != nil, !busy else { return }
+        guard account.credential != nil else { alert = "Open Settings → Continue with ChatGPT."; return }
+        guard !plugins.building else { alert = "Wait for the plugin to finish first."; return }
         guard !course.quiet, course.exams.last.map({$0.percent == nil}) != true else {
             alert = "Finish independent work or mark your mock first."
             return
@@ -298,10 +302,8 @@ import PencilKit
         automatic = false
         voice.interrupt()
         observeJob?.cancel()
-        let plan = UECPlan.data
-        let context = book.uecContext(choosing:true)
-        let instructions = [Doctrine.shared, plan.coach, plan.budget, plan.adaptive,
-                            "Active mode CHOOSE. Return a JSON object containing the directive field.",
+        let context = book.uecContext(choosing:true,subjectFocus:subjectFocus)
+        let instructions = [Doctrine.shared,u.switchInstructions(subjectFocus),
                             Doctrine.figures("directive.task"), lesson.allowsTimerOffer(.daily) ? Doctrine.optionalTimer : ""].joined(separator:"\n")
         job = Task {
             defer { if runID == id { busy = false } }
@@ -312,7 +314,7 @@ import PencilKit
                 guard boardChange == change else { throw Failure("Your page changed. Finish your work and ask Coach again.") }
                 flush()
                 guard !dirty else { return }
-                try book.chooseUEC(reply.directive,timerMinutes:reply.timerMinutes?.value,requestedAt:requestedAt)
+                try book.chooseUEC(reply.directive,timerMinutes:reply.timerMinutes?.value,requestedAt:requestedAt,subjectFocus:subjectFocus)
                 pad.load(sheet)
                 plugins.offer = nil
                 boardChange = UUID()
@@ -366,8 +368,8 @@ import PencilKit
         guard !busy else { return }
         guard !lesson.goal.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { alert = "Enter a learning goal first."; return }
         guard account.credential != nil else { alert = "Open Settings → Continue with ChatGPT. Your Blackboard still works offline."; return }
-        if course.uec != nil && [.daily,.next,.resume,.start].contains(action) {
-            chooseUEC()
+        if let u = course.uec, [.daily,.next,.resume,.start].contains(action) {
+            chooseUEC(subjectFocus:u.selectedSubject)
             return
         }
         observeJob?.cancel()
@@ -390,7 +392,11 @@ import PencilKit
         func reviewDate(_ idea:Idea) -> Date { skills[idea.skillKey ?? Concept.key(idea.claim)]?.due ?? idea.due }
         let ordered = records.sorted { reviewDate($0) < reviewDate($1) }
         var ideas:[String] = []
-        for idea in ordered.prefix(36) {
+        for idea in ordered.filter({ idea in
+            guard let u = l.course?.uec, u.selectedSubject != "auto", !u.checkingReference else { return true }
+            guard let skill = skills[idea.skillKey ?? Concept.key(idea.claim)] else { return false }
+            return u.relevant(skill,lesson:l.id)
+        }).prefix(36) {
             let prefix = reviewDate(idea) <= Date() ? "Due: " : ""
             ideas.append("\(prefix)\(idea.claim) because \(idea.because). Evidence: \(idea.evidence)")
         }
@@ -402,7 +408,7 @@ import PencilKit
         let guidance = action.passive ? "" : book.teachingContext(action,plan:schedule,targets:targets)
         let sources = [.diagnose,.start,.daily,.resume].contains(action) ? course.syllabus : ""
         let uecTask = course.uec.map { $0.index == 0 && !$0.diagnostic && $0.directive == nil ? "Diagnosis already complete" : $0.challenge } ?? ""
-        let evidence = action == .answer && course.uec != nil ? book.uecContext(choosing:false) : ""
+        let evidence = [.answer, .ask].contains(action) && course.uec != nil ? book.uecContext(choosing:false) : ""
         let material = """
         \(evidence)
         Current UEC task (follow more recent corrections in the conversation): \(uecTask)
@@ -442,11 +448,14 @@ import PencilKit
         if !toolHint.isEmpty, let activeTool = plugins.item(plugins.active) {
             toolHint += "\nCurrently open: " + activeTool.current.title + ". You cannot see its controls. Ask for the learner’s prediction or observations. Do not assume results."
         }
-        let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + (action.passive ? "" : course.uec?.instructions(check:action == .answer) ?? ""),"input":[["role":"user","content":content]]]
+        let guided = course.uec?.instructions(action,allowTimer:l.allowsTimerOffer(.daily)) ?? ""
+        let instructions = Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + guided
+        let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":instructions,"input":[["role":"user","content":content]]]
         let effort = CoachEffort.choose(action,lesson:l,text:[l.thoughts,sheet.typed,words].joined(separator:" "))
         let hasWork = ![l.thoughts,sheet.typed].joined().trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
             uploads?.isEmpty == false || (action == .answer && !pad.view.drawing.strokes.isEmpty)
-        let submitted = [action.rawValue,l.thoughts,sheet.typed,"Confidence: "+l.confidence].filter { !$0.isEmpty }.joined(separator:"\n")
+        let rating = StudyConfidence.score(l.confidence).map { "Confidence \($0)/5" } ?? ""
+        let submitted = [action.rawValue,l.thoughts,sheet.typed,rating].filter { !$0.isEmpty }.joined(separator:"\n")
         job = Task {
             defer {
                 if runID == id {
@@ -472,7 +481,10 @@ import PencilKit
                 }
                 let reply = try stream.finish()
                 guard runID == id, action != .observe || snapshot == boardChange else { return }
-                if reply.message == "SILENT" { return }
+                if reply.message == "SILENT" || reply.message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    if !action.passive { alert = "The reply was empty. Please try again." }
+                    return
+                }
                 if !toolHint.isEmpty && plugins.offer == nil && !plugins.building && lesson.id == l.id {
                     let proposal = PluginRules.offer(reply,lesson:l.id,menu:menu,all:plugins.items,allowNew:allowNew && plugins.canOffer(l.id))
                     if let proposal, proposal.target == nil || proposal.target != plugins.active || !proposal.reuse {
@@ -488,7 +500,7 @@ import PencilKit
                 book.accept(reply,action:action,targets:targets,requestedAt:schedule.now)
                 if !action.passive && lesson.thoughts == l.thoughts { lesson.thoughts = ""; lesson.confidence = "Unrated" }
                 if prefs.readAloud && !muted && voice.transcript.isEmpty {
-                    let remainder = action == .observe ? reply.message : stream.remainingSpeech(reply.message)
+                    let remainder = action == .observe ? reply.message : stream.remainingSpeech(lesson.entries.last?.text ?? reply.message)
                     voice.speak(remainder,prefs)
                 }
             } catch {

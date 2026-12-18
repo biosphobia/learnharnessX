@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
+import { ConfidenceScale, GuidedReply, SubjectPicker, StudyNavigation } from "../components/study-desk.tsx";
 import { CoachPanel } from "../components/study-coach-panel.tsx";
 import { challenge } from "../src/core/android-study/uec.ts";
 (globalThis as Record<string, unknown>).React = React;
@@ -81,4 +82,35 @@ test("Visual parsing bounds work, preserves ordinary code, and degrades safely",
 	}
 	const escaped = render(arrows.replace("Forces", "<img src=x onerror=alert(1)>").replace("| mg","| <script>"));
 	assert.equal(escaped.querySelector("script, img, iframe"), null);
+});
+
+function screen(element:React.ReactElement) {
+	return parseHTML("<html><body>"+renderToStaticMarkup(element)+"</body></html>").document;
+}
+test("The five confidence buttons reflect saved scores and old drafts without pre-rating an answer",()=>{
+	for (const [value,selected] of Object.entries({Low:"1",Medium:"3",High:"5",Unrated:"",1:"1",2:"2",3:"3",4:"4",5:"5"})) {
+		const doc=screen(<ConfidenceScale value={value} rate={()=>{}}/>);
+		assert.deepEqual([...doc.querySelectorAll("button")].map(b=>b.textContent),["1","2","3","4","5"]);
+		assert.deepEqual([...doc.querySelectorAll('[aria-pressed="true"]')].map(b=>b.textContent),selected ? [selected] : []);
+	}
+});
+test("Today shows a single assignment after feedback and keeps the current task tucked away during a question",()=>{
+	const directive={unit:"M1",task:"Which term cancels?",reason:"Check your reasoning.",minutes:6};
+	const check=screen(<GuidedReply directive={directive} text={"Right sign.\n\n"+directive.task}/>);
+	assert.equal(check.querySelector(".next-step")?.textContent,"Your turn");
+	assert.equal(check.body.textContent!.split(directive.task).length,2);
+	assert.equal(check.querySelector("summary")?.textContent,"Why this task?");
+	const ask=screen(<GuidedReply directive={directive} text="Start by checking the units."/>);
+	assert.equal(ask.querySelector(".next-step"),null);
+	assert.equal(ask.querySelector("summary")?.textContent,"Current task");
+	assert.ok(ask.querySelector("details:not([open])")?.textContent?.includes(directive.task));
+});
+test("Subject control honors a protected draft and the learning map remains under Progress",()=>{
+	const doc=screen(<SubjectPicker progress={{index:0,checked:[0],seen:[0],subjectFocus:"P"}} blocked change={()=>{}}/>);
+	assert.ok(doc.querySelector('select[aria-label="Study subject"][disabled]'));
+	assert.equal(doc.querySelector("option[selected]")?.textContent,"Physics");
+	assert.deepEqual([...doc.querySelectorAll("option")].map(o=>o.textContent),["Math","Physics","Informatics","Japanese","Mixed"]);
+	const nav=screen(<StudyNavigation tab="Map" oral={false} go={()=>{}}/>);
+	assert.equal(nav.querySelector('[aria-pressed="true"]')?.textContent,"Progress");
+	assert.equal(nav.querySelectorAll("button").length,5);
 });

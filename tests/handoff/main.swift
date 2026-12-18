@@ -98,12 +98,21 @@ if CommandLine.arguments[2] == "send" {
     adaptive.pages = [SheetData(ink:Data([0,9,3]))]
     adaptive.thoughts = "unsent algebra"
     adaptive.draftPhotos = [TaggedPhoto(tag:"Earlier algebra",data:Data([255,216,254]))]
+    adaptive.course!.uec!.subjectFocus = "M"
     adaptive.course!.uec!.directive = CoachDirective(unit:"M3",reason:"Test the domain",minutes:9,task:"どの値を除外しますか。")
+    adaptive.entries.append(Entry(coach:true,text:"Earlier algebra prompt"))
     adaptive.course!.uec!.coverage["M3"] = UnitRecord(result:"independent",at:1797285123250,passes:1,evidence:"Stated the restriction")
     b.lessons.append(adaptive)
     b.active = 1
     b.upgradeLearning()
     let start = Date(timeIntervalSince1970:1797285123.25)
+    // Both clients used named ratings before the five-point scale.
+    var concept = Concept(name:"Domain")
+    let check = Judgment(name:"Domain",result:"independent",dimensions:["meaning"],evidence:"Excluded zero")
+    for rating in ["Unrated","Low","Medium","High","Guessing","Unsure","Confident"] {
+        concept.record(check,lesson:adaptive.id,now:start,help:false,confidence:rating,seconds:12,method:"Check")
+    }
+    b.learning?.skills[concept.id] = concept
     var exam = MockExam(title:"Physics",minutes:30,questions:[ExamItem(question:"Q1",marks:2,rubric:"R"),ExamItem(question:"Q2",marks:3,rubric:"R")])
     exam.started = start
     exam.touched = start
@@ -113,6 +122,7 @@ if CommandLine.arguments[2] == "send" {
     exam.questions[1].answer.typed = "partial"
     b.lessons[1].course?.exams = [exam]
     b.lessons[1].course?.uec = placement.course!.uec
+    b.lessons[1].course?.uec?.subjectFocus = "auto"
     b.lessons[1].course?.settings.date = StudyTransfer.calendarDate.date(from:"2027-02-14")
     b.lessons[1].course?.sources = [Resource(name:"Exam",kind:.reserved,text:"secret",images:[Data([2]),Data([3])])]
     b.learning?.work = [StudyBlock(day:start,seconds:421,review:true,lesson:l.id)]
@@ -139,6 +149,10 @@ if CommandLine.arguments[2] == "send" {
     let merged = try PluginRules.merged([Starter.vector],packet.plugins ?? [])
     precondition(merged.count == 2 && merged.last!.current.code.contains("Force"))
     let b = try packet.checked(against:before)
+    let ratings = b.learning!.skills["domain"]!.history.map { $0.confidence }
+    precondition(ratings == ["Unrated","Low","Medium","High","Guessing","Unsure","Confident","1","2","3","4","5"])
+    precondition(b.lessons[1].confidence == "Confident")
+    precondition(b.lessons[1].course?.uec?.subjectFocus == "auto" && b.lessons[1].course?.uec?.directive == nil)
     precondition(b.lessons[2].course?.uec?.oral == OralRound(index:0,step:1))
     precondition(b.lessons[2].entries.suffix(2).first?.photo == Data([3]))
     precondition(b.lessons[2].exercise?.method == "Oral 1")
@@ -153,6 +167,9 @@ if CommandLine.arguments[2] == "send" {
     precondition(adaptive.entries.last?.text.contains("plot 2*x") == true)
     precondition(adaptive.entries.last?.text == adaptive.course!.uec!.directive?.task)
     precondition(adaptive.course!.uec!.directive?.unit == "P2")
+    precondition(adaptive.course!.uec!.subjectFocus == "P")
+    precondition(adaptive.entries.contains { $0.text == "Earlier algebra prompt" })
+    precondition(!adaptive.coachHistory.contains("Earlier algebra prompt") && adaptive.coachHistory.contains("plot 2*x"))
     precondition(adaptive.course!.uec!.coverage["M3"]?.passes == 2)
     precondition(adaptive.course!.uec!.coverage["M3"]?.at == 1797371523250)
     precondition(adaptive.pages[0].ink == Data([0,9,3]) && adaptive.pages[1].typed == "unsent algebra")

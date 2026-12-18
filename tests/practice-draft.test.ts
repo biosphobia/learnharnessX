@@ -38,10 +38,11 @@ test("unsent phone drafts persist outside the notebook, follow their prompt and 
 		c.history[0]!.timerChoice="started";
 		assert.equal(practiceKey(c),key);
 		retirePracticeDraft(key);
-		const second={...base,...first,photos:photos.map((_,i)=>({from:7-i,tag:"式 "+(i+1)}))};
+		const second={...base,...first,confidence:"4",photos:photos.map((_,i)=>({from:7-i,tag:"式 "+(i+1)}))};
 		const saved=savePracticeDraft(()=>assert.fail("Unnecessary notebook read on a tag edit"),second)!;
 		assert.deepEqual(pageFiles(),ids);
-		assert.deepEqual(readPracticeDraft(c),{...base,...saved,photos:second.photos.map(p=>({data:photos[p.from]!.data,tag:p.tag}))});
+		assert.throws(()=>savePracticeDraft(c,{...base,...saved,confidence:"6",photos:[]}));
+		assert.deepEqual(readPracticeDraft(c),{...base,...saved,confidence:"4",photos:second.photos.map(p=>({data:photos[p.from]!.data,tag:p.tag}))});
 		assert.equal(savePracticeDraft(c,second),undefined);
 		assert.throws(()=>savePracticeDraft(c,{...base,...saved,photos:photos.concat(photos[0]!)}));
 		assert.throws(()=>savePracticeDraft(c,{...base,...saved,photos:[{from:10,tag:"Q10"}]}));

@@ -137,7 +137,8 @@ struct Desk:View {
                 Text(s.lesson.phase.rawValue.uppercased()).font(.caption2.bold())
                     .tracking(1.5).foregroundStyle(DeskTheme.accent).lineLimit(1)
                 TextField("Your learning goal",text:$s.lesson.goal)
-                    .font(.headline).focused($editing,equals:.goal).submitLabel(.go).onSubmit { begin() }
+                    .font(.headline).focused($editing,equals:.goal).submitLabel(s.course.uec == nil ? .go : .done)
+                    .onSubmit { if s.course.uec == nil { begin() } else { editing = nil } }
             }.frame(maxWidth:.infinity,alignment:.leading)
             if s.lesson.entries.isEmpty {
                 Button("Begin") { begin() }.buttonStyle(StudyButton(primary:true)).disabled(s.busy)
@@ -198,6 +199,9 @@ struct Desk:View {
                 }.accessibilityLabel(collapsed || short ? "Show Coach" : "Collapse Coach")
             }
             if side || (compact && !short && !collapsed) { shortcuts }
+            if !collapsed && !short, let u = s.course.uec, !u.diagnostic, u.oral == nil {
+                subjectPicker(u)
+            }
             if !s.alert.isEmpty || !voice.warning.isEmpty {
                 Button { s.alert = ""; voice.warning = "" } label:{
                     Label(s.alert.isEmpty ? voice.warning : s.alert,systemImage:"xmark.circle")
@@ -222,6 +226,45 @@ struct Desk:View {
         .padding(.horizontal,compact ? 10 : 16).padding(.top,5).padding(.bottom,collapsed || short ? 5 : 12)
         .deskSurface(radius:20).frame(maxWidth:820)
     }
+    // Keep the selection anchored above the text while the learner reads.
+    // Only a successful lesson request commits a change and starts a new page.
+    func subjectPicker(_ u:UECProgress) -> some View {
+        HStack(spacing:8) {
+            Menu {
+                ForEach(UECPace.subjects.indices,id:\.self) { i in
+                    subjectOption(UECPace.subjects[i].0, UECPace.subjects[i].1, u)
+                }
+                Divider()
+                subjectOption("auto", "Mixed · all subjects", u)
+            } label:{
+                HStack(spacing:6) {
+                    Text(u.subjectName).fontWeight(.semibold)
+                    Image(systemName:"chevron.up.chevron.down").font(.caption)
+                }
+                .font(.subheadline).foregroundStyle(DeskTheme.accent).padding(.horizontal,12)
+                .frame(height:44).deskSurface(radius:12,color:DeskTheme.raised)
+            }.accessibilityLabel("Study subject").accessibilityValue(u.subjectName)
+                .disabled(s.busy || s.independent || hub.building)
+            if let topic = u.directive?.topic {
+                Text(topic.title).font(.subheadline).foregroundStyle(DeskTheme.muted).lineLimit(2)
+            } else {
+                Text(u.index == 0 ? "Ask a question or share your work" : "Reference practice")
+                    .font(.caption).foregroundStyle(DeskTheme.muted)
+            }
+        }
+    }
+
+    func subjectOption(_ key:String, _ title:String, _ u:UECProgress) -> some View {
+        Button {
+            guard key != u.selectedSubject || u.directive == nil else { return }
+            editing = nil
+            s.chooseUEC(subjectFocus:key)
+        } label:{
+            if key == u.selectedSubject { Label(title,systemImage:"checkmark") }
+            else { Text(title) }
+        }
+    }
+
     var shortcuts: some View {
         HStack(spacing:4) {
             Button { panel = .study } label:{ Label("Study",systemImage:"book").frame(minHeight:44) }
@@ -278,9 +321,9 @@ struct Desk:View {
                         CoachText(s.streaming)
                     }.defaultScrollAnchor(.bottom).frame(maxHeight:142)
                 }
-                if let u = s.course.uec, !u.diagnostic, u.oral == nil, !s.independent {
-                    Button("Coach, choose next") { editing = nil; s.send(.daily) }
-                        .buttonStyle(StudyButton()).disabled(s.busy || s.lesson.hasPhotoDraft)
+                if s.streaming.isEmpty, let u = s.course.uec, u.oral == nil,
+                   let task = u.directive?.task, last?.text.contains(task) != true {
+                    DisclosureGroup("Current question") { CoachText(task) }.font(.subheadline)
                 }
             }
         }
@@ -330,7 +373,14 @@ struct Desk:View {
     }
     var footer:some View {
         let oral = s.course.uec?.oral != nil
-        return HStack(spacing:compact ? 3 : 9) {
+        return VStack(spacing:4) {
+            if !oral { ConfidenceStrip(value:$s.lesson.confidence).disabled(s.busy) }
+            answerRow(oral:oral)
+        }.padding(.horizontal,compact ? 6 : 14).padding(.vertical,6).background(DeskTheme.panel)
+        .overlay(alignment:.top) { Rectangle().fill(DeskTheme.line).frame(height:0.6) }
+    }
+    func answerRow(oral:Bool) -> some View {
+        HStack(spacing:compact ? 3 : 9) {
             Button {
                 if voice.listening { s.stopMic() } else { Task { await voice.enable(japanese:oral) } }
             } label:{ Image(systemName:voice.listening ? "mic.fill" : "mic.slash").deskIcon().foregroundStyle(voice.listening ? Color.orange : DeskTheme.accent) }
@@ -343,19 +393,16 @@ struct Desk:View {
                 .deskSurface(radius:12,color:DeskTheme.background)
             if !oral {
                 Menu {
-                    Picker("Confidence",selection:$s.lesson.confidence) {
-                        ForEach(["Unrated","Guessing","Unsure","Confident"],id:\.self) { Text($0) }
-                    }
                     if !s.independent && s.course.uec?.diagnostic != true {
-                        Button("Ask a side question") { s.send(.ask) }
+                        if compact { Button("Ask Coach") { s.send(.ask) } }
                         Button("Small hint") { s.send(.hint) }
                     }
                     if toolsAvailable { Button("Plugins") { panel = .plugins } }
                     Button("Study plan") { panel = .study }
                     Button("Math check") { panel = .math }
                     Button("Offline motion lab") { panel = .lab }
-                    if !s.independent && s.course.uec?.diagnostic != true {
-                        Button(s.course.uec == nil ? "Next practice problem" : "Coach, choose next") { s.send(.next) }
+                    if !s.independent && s.course.uec == nil {
+                        Button("Next practice problem") { s.send(.next) }
                     }
                 } label:{ Image(systemName:"ellipsis.circle").deskIcon() }.accessibilityLabel("More study actions")
                 if !compact && !s.independent && s.course.uec?.diagnostic != true {
@@ -363,10 +410,39 @@ struct Desk:View {
                 }
             }
             Button("Check") { editing = nil; s.send(.answer) }.buttonStyle(StudyButton(primary:true)).disabled(oral && s.busy)
-        }.padding(.horizontal,compact ? 6 : 14).padding(.vertical,9).background(DeskTheme.panel)
-        .overlay(alignment:.top) { Rectangle().fill(DeskTheme.line).frame(height:0.6) }
+        }
     }
 }
+
+private struct ConfidenceStrip: View {
+    @Binding var value: String
+    private let descriptions = ["Guessing", "Unsure", "Somewhat sure", "Fairly sure", "Certain"]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Confidence").font(.caption.weight(.medium)).foregroundStyle(DeskTheme.muted)
+                .lineLimit(1).minimumScaleFactor(0.75)
+            ForEach(1...5, id:\.self) { n in
+                let selected = StudyConfidence.score(value) == n
+                Button {
+                    value = selected ? "Unrated" : String(n)
+                } label: {
+                    Text("\(n)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(selected ? DeskTheme.background : DeskTheme.text)
+                        .frame(width:44, height:34)
+                        .background(selected ? DeskTheme.accent : DeskTheme.raised,
+                                    in:RoundedRectangle(cornerRadius:10, style:.continuous))
+                        .frame(height:44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Confidence \(n) of 5, \(descriptions[n-1])")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint(selected ? "Tap again to clear" : "Rate your confidence")
+            }
+        }
+    }
+}
+
 struct TypePad:View {
     @ObservedObject var s:Session
     @Environment(\.dismiss) var dismiss

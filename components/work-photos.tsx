@@ -225,7 +225,7 @@ export function WorkPhotos({ photos, change, disabled, loading, processing, lega
 					}}/>
 			</label>
 		</div>
-		<p role="status" className="photo-tip">{loading ? progress : count ? "Tap a page to zoom. Tags are optional." : "Take photos in Camera, then select your pages here."}</p>
+		{(loading||count>0)&&<p role="status" className="photo-tip">{loading ? progress : "Tap a page to zoom. Tags are optional."}</p>}
 		{notice && <p role="alert" className="photo-warning">{notice}</p>}
 		<PhotoStrip photos={photos} change={change} disabled={loading || disabled}/>
 	</div>;

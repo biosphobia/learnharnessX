@@ -92,8 +92,6 @@
 .study .clock-offer button:last-child{background:transparent;border-color:transparent;color:#c7deda}
 .study .answer-card{padding-top:8px;scroll-margin-top:8px}
 .study .answer-card textarea{border:1px solid #37555e;background:#0c1b21;min-height:96px}
-.study .answer-card .confidence{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:500}
-.study .confidence select{width:auto;flex:1;font-size:14px}
 .study .submit-row>button{flex:1 0 auto}
 .study .submit-row .go{flex-grow:3}
 .study .subtle{color:var(--muted);font-size:13px}
@@ -142,4 +140,53 @@
  .study :is(.lesson-panel,.study-progress,.route,.answer-card,.tool-card,.head,.notice,.viewer){animation:desk-appear .18s ease-out}
  .study details[open]>:not(summary){animation:desk-appear .14s ease-out}
  @keyframes desk-appear{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+}
+
+/* Keep daily study focused on one conversation. */
+.study .lesson-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.study label.focus-picker{position:relative;display:inline-flex;align-items:center;gap:9px;flex:0 1 auto;min-width:0;padding:10px 13px;margin:0;color:#95f1db;background:#15332f;border:1px solid #2e5a51;border-radius:13px;font-size:16px;font-weight:650;min-height:46px}
+.study .focus-picker select{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.study .focus-picker:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.study .focus-picker:has(select:disabled){color:#c0d8d3;background:#132a2a}
+.study .switch-hint{color:var(--muted);font-size:12px;margin:0 0 8px}
+.study .lesson-tools .chrono summary span{display:none}
+.study .lesson-tools .chrono summary{font-size:14px;padding:6px 9px}
+.study .lesson-tools .chrono:has(details[open]){flex:1 0 100%}
+.study .lesson-tools .chrono:has(details[open]) summary span{display:inline}
+.study .progress-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#13262e;border-radius:14px;padding:4px;margin:6px auto 14px}
+.study .progress-tabs button{background:none;border:none;color:var(--muted)}
+.study .progress-tabs button[aria-pressed=true]{background:#25454c;color:#b5fcf0}
+.study details.exchanges,.study details.practice-options{padding:0;border:0;background:none;margin:4px 0}
+.study details.exchanges summary,.study details.practice-options summary{color:#abc2cc;padding:9px 4px;font-weight:540}
+.study .lesson-panel,.study .answer-card,.study .previous-coach{margin:10px 0}
+.study .previous-coach{background:#102128;border-color:#263941}
+.study .previous-coach .caption{margin-bottom:12px}
+.study .your-message{margin:12px 0 12px 9%;background:#183933;border:1px solid #2b544b;border-radius:16px 16px 4px 16px;padding:10px 14px}
+.study .your-message p{margin:3px 0 0;font-size:15px}
+.study .your-message details,.study details.task-notes{margin:4px 0 0;padding:0;background:none;border:0}
+.study .your-message summary{padding:10px 0}
+.study .lesson-panel .next-step{font-size:14px;margin:14px 0 8px;border-top:1px solid var(--line);padding:14px 0 0;color:var(--accent);letter-spacing:0}
+.study .lesson-panel .task-notes{margin:12px 0 -6px;border-top:1px solid var(--line);border-radius:0}
+.study .task-notes summary{font-size:13px;color:var(--muted);font-weight:540}
+.study .task-notes .coach-copy{color:#c9dada;font-size:15px}
+.study .reply-tools{position:relative}
+.study .reply-tools .work-photos{margin:6px 0 12px}
+.study .reply-tools .photo-head{justify-content:flex-start;gap:10px}
+.study .reply-tools .photo-head strong{display:none}
+.study .reply-tools .photo-head>div{order:2}
+.study .reply-tools>button{position:absolute;right:0;top:0;background:none;border-color:transparent;color:var(--accent);padding:8px}
+.study .answer-card .confidence{display:block;margin:10px 0 16px}
+.study .confidence-title{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;color:#d6e7e8}
+.study .confidence-title span:last-child{color:var(--muted);font-size:13px;font-weight:450}
+.study .confidence-options{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.study .confidence-options button{font-size:16px;font-variant-numeric:tabular-nums;padding:7px 0}
+.study .confidence-options button:not([aria-pressed=true]){background:#0c1b21;color:#cee1e4;border-color:#304b55}
+.study .answer-card .submit-row{gap:8px}
+.study .answer-card .submit-row>button{padding:12px 9px;min-height:48px}
+.study .answer-card .submit-row button.go{flex-grow:2}
+@media(max-width:350px){
+ .study .answer-card{padding-inline:11px}
+ .study .reply-tools .photo-head{gap:6px}
+ .study .reply-tools .photo-picker{padding-inline:8px}
+ .study .answer-card .submit-row>button{padding-inline:8px;font-size:13px}
 }

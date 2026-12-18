@@ -21,7 +21,8 @@ function fixture(){
  applyReply(db,check,[],JSON.stringify({message:"Probe further",unitChecks:[{...evidence,unit:"M3",result:"assisted"}]}),now,now);
  return {db,c,u};
 }
-test("Coach can jump to calculus, diagnose a prerequisite and switch subjects without consuming calendar rows",()=>{
+test("Automatic focus can jump to calculus, diagnose a prerequisite and switch subjects without consuming calendar rows",()=>{
+ const advance=requestSchema.parse({action:"Continue",subjectFocus:"auto"});
  const {db,c,u}=fixture();
  const input=prepare(db,advance,now);
  assert.deepEqual(input.ids,[]);

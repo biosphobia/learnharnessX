@@ -16,14 +16,17 @@ Android uses the reasoning levels shared by the bundled model and the account ca
 
 ## UEC 私費外国人留学生選抜 · 25 February 2027
 
-Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.11 and iPad 0.17 together.
+Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Use Android 0.9.12 and iPad 0.18 together.
 
 The working target is 390/500 (78%), with 380 as the minimum. Earlier default UEC goals update on load. Custom goal labels and custom percentages are retained. Old English mock submissions stay in history and the two Japanese mocks need separate attempts.
 
 1. Back up first. If you already submitted the UEC diagnostic, keep that notebook and skip to step 3. Otherwise choose **Start UEC assessment** in Android Plan or iPad Study. On iPad the questions are also in History. Use 25 minutes without notes. Number every answer, show the reasoning you trust and mark gaps with ?.
 2. Connect ChatGPT and submit with **Check my work** on Android or **Check** on iPad. Spend 15 minutes on the diagnosis. Ask Coach to read back any doubtful notation. Use 12 minutes on the first missing prerequisite and 8 on an oral problem.
-3. Choose **Coach, choose next** in Today on Android or Study or Blackboard on iPad. This makes a live request for a new task, time estimate and reason. Android hides the rationale under **Why this task?** so you can attempt a cold question first. The old calendar is now a practice bank. Open a reference if you need it. Choosing again returns control to Coach.
-4. Answer the current question before advancing. Check submits your work. Follow a correction with a new attempt. Use **Coach, choose next** when ready for a new assignment. A failed request leaves the previous one in place. An oral round, a mock and a quiet attempt each require finishing or exiting before switching. The offline whiteboard guide has fixed exercises and cannot update your adaptive course.
+3. After the mixed assessment, use the subject menu at the top of Android **Today** or the iPad Coach panel. A new diagnosis starts with **Math**. An older active assignment keeps its subject. Select **Physics**, **Informatics** or **Japanese** to switch, or **Mixed** to let Coach draw from the whole syllabus. Switching requests a new task. On Android, send or clear any unsent draft first. A failed request leaves the previous task in place.
+4. Use **Check my work** for an attempt. Coach can return the next step with the feedback in one reply. For a clarification, use **Ask Coach** or **Ask** on iPad. A question like “Is this slope like the speed of a car?” keeps the math exercise open. To steer the lesson, ask “Teach me factoring before we come back to this.” Questions and hints do not count as graded attempts.
+5. Confidence is optional. Tap **1** for a guess through **5** for certainty, or tap the selected number again to clear it. Older ratings stay in the notebook. Sync carries the subject, active task and submitted ratings between devices.
+
+On Android, **Progress → Learning map** holds the syllabus, whiteboard exam and practice bank. Expand **Why this task?** for the rationale or **Current task** to return to the problem after a question. Finish or exit an oral round, mock or quiet attempt before switching focus. The offline whiteboard guide uses fixed exercises and cannot update your adaptive course.
 
 ### How to read the syllabus
 
@@ -49,7 +52,7 @@ Keep your own question and solution PDFs in Files. The schedule references them 
 
 ## Whiteboard exams · 口頭試問
 
-The other universities use the same topics. Train explanation on the same material without adding another course or changing UEC marks. Select **Whiteboard exam** under Today on Android or **口頭試問** in Study on iPad after the diagnostic. You can pick another day’s oral exercise without advancing the written calendar. Each graded round needs three online requests. The standalone Coach-Whiteboard.html also works offline with fixed follow-ups and self-checks. Its local ratings do not sync.
+The other universities use the same topics. Train explanation on the same material without adding another course or changing UEC marks. Select **Whiteboard exam** in **Progress → Learning map** on Android or **口頭試問** in Study on iPad after the diagnostic. You can pick another day’s oral exercise without advancing the written calendar. Each graded round needs three online requests. The standalone Coach-Whiteboard.html also works offline with fixed follow-ups and self-checks. Its local ratings do not sync.
 
 | Daily budget | Recall | Mathematics | Companion subject | Oral |
 | --- | ---: | ---: | ---: | ---: |
@@ -91,13 +94,13 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 
 ## First session
 
-- On iPad, unzip Coach-iPad-0.17-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
-- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.11. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
+- On iPad, unzip Coach-iPad-0.18-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
+- On Android, export a private backup first. Install the new ARM64 APK over the previous Coach Study app. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.12. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
 
 ### If Check my work fails
 
-Keep the draft. In Android 0.9.11, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.
+Keep the draft. In Android 0.9.12, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.
 
 Coach Study and Coach Preview have separate storage. Keep Preview installed if it has unfinished work. An unsent Android answer stays in the source app and blocks Sync. If possible, finish that answer there, then use Sync to import the notebook into Study before making separate progress. For a first assessment with no earlier work to transfer, keep Preview as a backup and reattach the original photos and answer in Study. Sign in again in the receiving app.
 
@@ -116,7 +119,7 @@ Android Sync shows the size of the current export, including any selected plugin
 
 Coach separates questions from instructions, groups the starting assessment by subject and formats equations. On iPad you can focus on one question or read the full list. Existing assessment messages use the new layout too. Keep your current course and progress.
 
-1. On Android take the photos in Camera first, then choose **Today → Answer → Add photos** and select the pages from Files. On iPad use the photo icon. Select up to eight pages in one or more batches per answer. Add optional tags such as **Q3**, **Q4 diagram** or **page 2**. Check the order and tap a thumbnail to zoom in on exponents, signs and diagram labels. Retake any blurry page before sending. The phone saves compressed copies. Keep the originals in case you need a closer crop.
+1. On Android take the photos in Camera first, then choose **Today → Your reply → Add photos** and select the pages from Files. On iPad use the photo icon. Select up to eight pages in one or more batches per answer. Add optional tags such as **Q3**, **Q4 diagram** or **page 2**. Check the order and tap a thumbnail to zoom in on exponents, signs and diagram labels. Retake any blurry page before sending. The phone saves compressed copies. Keep the originals in case you need a closer crop.
 2. Use **Check my work**, **Ask** or **Hint** to send those pages with your answer. For a paper-only answer, leave the text blank and use **Check my work**. Mock photos are stored per question and sent when you request grading. A photo saved in an older version takes one slot. Submitted images and tags travel in the notebook. Check its size before transferring. The iPad keeps its editable ink, and Android can show a rendered preview of pending exam work.
    - Wait for **Saved on device** before closing the phone app. It restores unfinished practice text, confidence, photos and tags for the same task after a restart. An upload failure leaves the draft available for retry. Finish or discard it before switching devices.
    - In a mock, check the saved status before the deadline. Time keeps running while the app is closed. Late edits cannot replace a saved answer. On Android, grading over 30 MiB of encoded images uses multiple model requests, each with complete questions and the key. If even one question with the key exceeds the limit, the mock remains saved and ungraded.
@@ -190,7 +193,7 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.11 APK reuses the 0.9.10 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.10-arm64.apk unsigned.apk` with the exact 0.9.10 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.11-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.12 APK reuses the 0.9.11 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.11-arm64.apk unsigned.apk` with the exact 0.9.11 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.12-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
 

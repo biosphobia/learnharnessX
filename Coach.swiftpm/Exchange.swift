@@ -55,7 +55,20 @@ extension Entry {
 }
 extension Lesson {
     var coachHistory:String {
-        let recent = entries.suffix(24).map { "\($0.speaker): \($0.text)" }.joined(separator:"\n")
+        var context = entries.suffix(24)
+        if let u = course?.uec, u.selectedSubject != "auto", !u.checkingReference {
+            let activity = UECPace.activity(u.selectedSubject)
+            if let start = context.lastIndex(where:{ $0.activity == activity }) {
+                context = context[start...]
+            } else if let task = u.directive?.task, let start = context.lastIndex(where:{ $0.coach && $0.text == task }) {
+                // Standalone tasks issued before subject markers were added.
+                // Keep subsequent replies together, including in-line follow-ups.
+                context = context[start...]
+            } else if let start = context.lastIndex(where:{ $0.activity == "UEC assessment" }) {
+                context = context[start...].dropFirst()
+            }
+        }
+        let recent = context.map { "\($0.speaker): \($0.text)" }.joined(separator:"\n")
         return String(recent.suffix(32000))
     }
     var androidEvidence:String {

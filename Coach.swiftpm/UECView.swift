@@ -66,24 +66,13 @@ struct UECView:View {
             }.font(.headline).foregroundStyle(DeskTheme.accent)
             CoachText(d.task)
             CoachText(d.reason).foregroundStyle(.secondary)
-            if s.lesson.entries.last?.text == d.task { PromptTimerOffer(s:s) }
+            if s.lesson.entries.last?.text.contains(d.task) == true { PromptTimerOffer(s:s) }
         } else if u.index > 0 {
             Text("Reference · "+u.row.title).font(.headline)
             CoachText(u.challenge)
-        } else {
-            Text("Coach will use your diagnostic and the whole syllabus to choose a starting point.")
         }
-        Button("Return to Blackboard") { close() }
-        Button("Coach, choose next") {
-            close()
-            s.send(.daily)
-        }.buttonStyle(StudyButton(primary:true))
-        .disabled(!canSwitch)
-        if !canSwitch {
-            Text("Finish independent work, stop the mic and submit any draft first.").font(.footnote)
-        } else {
-            Text("A new task opens on a fresh page. Your previous work stays in History and on the earlier pages.").font(.footnote)
-        }
+        Button("Return to Blackboard") { close() }.buttonStyle(StudyButton(primary:true))
+        Text("Use Check for feedback and your next step. Use Ask to explore an idea. Change the subject from the Coach panel.").font(.footnote)
         let total = UECPlan.data.syllabus.count
         ProgressView(value:Double(pace.firstPass),total:Double(total)) {
             Text("\(pace.firstPass)/\(total) independent · \(pace.repeated) repeated after a delay")

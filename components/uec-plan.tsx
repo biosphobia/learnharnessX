@@ -5,7 +5,7 @@ import {pace,units,sealed,papers} from "../src/core/android-study/adaptive";
 import {attempted,oralDue} from "../src/core/android-study/oral";
 import {program} from "../src/core/android-study/uec";
 import type {Ledger} from "../src/core/android-study/engine";
-export function UECCard({db,send,blocked,now,suggest}:{db:Ledger;suggest:boolean;now:number;send:(body:Record<string,unknown>,dest?:string)=>unknown;blocked:boolean}){
+export function UECCard({db,send,blocked,now}:{db:Ledger;now:number;send:(body:Record<string,unknown>,dest?:string)=>unknown;blocked:boolean}){
  const c=db.courses[db.active]!,u=c.uec;
  const [preview,choose]=useState<number>();
  const resume=db.courses.some(x=>x.uec);
@@ -52,10 +52,9 @@ export function UECCard({db,send,blocked,now,suggest}:{db:Ledger;suggest:boolean
     {challenge?<><h2>Coach’s lesson · {challenge.minutes} min</h2>
       <details><summary>Why this task?</summary>
        <p><b>{units.get(challenge.unit)?.title}</b></p><CoachPanel text={challenge.reason}/>
-       {c.history.at(-1)?.text!==challenge.task&&<CoachPanel text={challenge.task}/>}
+       {!c.history.at(-1)?.text.includes(challenge.task)&&<CoachPanel text={challenge.task}/>}
       </details></>:i===0?<h2>Diagnosis complete</h2>:<h2>{row.title}</h2>}
     {paper!==undefined&&(challenge||i!==paper)&&<p>Reserved today · <button disabled={blocked||!canSwitch} onClick={()=>open(paper)}>{program.rows[paper]!.title}</button></p>}
-    {canSwitch&&<button className="go" disabled={blocked} onClick={()=>send({op:"turn",action:"Continue",suggest},"Today")}>Coach, choose next</button>}
     {c.quiet&&<p>Check your independent attempt first.</p>}
     {forecast.days===0?<p>UEC exam date reached. Continue for extra practice.</p>:gap>0&&<p className="shortfall">Coverage at risk · {gap} focused min short.{forecast.extra?" Consider about "+forecast.extra+" extra min per regular day.":""}</p>}
     {forecast.days>0&&forecast.neglected.length>0&&<p className="shortfall">No recent syllabus check · {forecast.neglected.join(", ")}</p>}

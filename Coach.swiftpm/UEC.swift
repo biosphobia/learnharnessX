@@ -13,6 +13,15 @@ struct CoachDirective:Codable, Equatable {
         !task.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
 }
+// A malformed optional follow-up never erases a useful explanation or a saved attempt.
+struct ProposedStep:Decodable {
+    let value:CoachDirective?
+    init(from decoder:Decoder) throws {
+        let step = try? CoachDirective(from:decoder)
+        value = step?.valid == true ? step : nil
+    }
+}
+
 struct CoachChoice:Decodable {
     let directive:CoachDirective
     var timerMinutes:SuggestedMinutes?
@@ -53,6 +62,22 @@ struct UECProgress: Codable {
     var seen:[Int] = []
     var oral:OralRound?
     var directive:CoachDirective?
+    var subjectFocus:String?
+    var selectedSubject:String { subjectFocus ?? directive.map { String($0.unit.prefix(1)) } ?? "M" }
+    var subjectName:String { UECPace.subjectName(selectedSubject) ?? "Math" }
+    // The first assessment and manually opened references may span several subjects.
+    var checkingReference:Bool { directive == nil && (diagnostic || index != 0) }
+
+    func eligible(_ unit:String, subject:String? = nil) -> Bool {
+        let selected = subject ?? selectedSubject
+        return selected == "auto" || unit.hasPrefix(selected)
+    }
+
+    func followUp(_ reply:Reply, action:Action) -> CoachDirective? {
+        guard action == .answer || (action == .ask && reply.redirect == true && !diagnostic),
+              let d = reply.directive?.value, eligible(d.unit) else { return nil }
+        return d
+    }
     var coverage:[String:UnitRecord] = [:]
     var row:UECLesson { UECPlan.data.rows[index] }
     var reference:Int { directive?.topic?.row ?? index }
@@ -61,16 +86,85 @@ struct UECProgress: Codable {
         if let d = directive { return d.task + "\n\n" + d.reason + " · \(d.minutes) min" }
         return "UEC · "+row.date+" · "+row.title+"\n\n"+row.question+"\n\n"+row.partner
     }
-    func instructions(check:Bool) -> String {
+    private static let unitBySkill = Dictionary(
+        UECPlan.data.syllabus.map { (Concept.key($0.title), $0.id) }, uniquingKeysWith:{ first, _ in first }
+    )
+    func relevant(_ skill:Concept, lesson:UUID, subject:String? = nil) -> Bool {
+        let key = subject ?? selectedSubject
+        if key == "auto" || (subject == nil && checkingReference) { return true }
+        if let unit = Self.unitBySkill[skill.id] {
+            return eligible(unit,subject:key)
+        }
+        guard let latest = skill.history.last, latest.lesson == lesson else { return false }
+        return latest.method.hasPrefix("Coach · "+key)
+    }
+
+    func scope(_ requested:String? = nil) -> String {
+        let key = requested ?? selectedSubject
+        guard key != "auto" else {
+            return "Automatic focus. Choose from all subjects for new tasks. Always return from a related question to the current step."
+        }
+        let name = UECPace.subjectName(key) ?? "Math"
+        return "Subject focus: \(name). Use only \(name) units (IDs starting with \(key)) for new tasks. Only the subject picker can change this. A related example or question is a brief detour. Return to the same task afterward. Do not switch subjects for review, urgency, old plans or prior messages. Follow the learner’s pace and requested angle."
+    }
+
+    private func subjectNotes(_ key:String) -> String {
+        let specific:String
+        switch key {
+        case "P": specific = "Cover 物理基礎 and 物理. From a physical prediction, build a diagram, equation, units check and limiting case. Teach supporting math inside the problem."
+        case "I": specific = "Cover 情報Ⅰ, including algorithm traces, boundary cases, data interpretation and unfamiliar variants."
+        case "J": specific = "Train Japanese reading and 小論文. Require textual evidence before opinion. Check thesis, evidence, counterarguments, structure, register and particles. Request one targeted rewrite before a model answer."
+        default: specific = "Cover 数学Ⅰ・Ⅱ・Ⅲ・A, B 数列 only, C ベクトル and 平面上の曲線と複素数平面 only. Build from secants to limits and calculus as needed. Include proof, graphs and unfamiliar combinations. Exclude B statistical inference."
+        }
+        return "UEC 電気通信大学 私費外国人留学生選抜, 25 February 2027. " + specific +
+        " Coach in plain English with Japanese exam wording. Teach Japanese terms and logically justified written answers. Separate language and conceptual errors. Never invent a score, paper or official rubric."
+    }
+
+    private static let decisions = """
+    Use prerequisites, checked evidence, delayed retrieval, confidence and remaining time. Repair the earliest gap before advancing. Challenge a confident error with a prediction. For a novice demonstrate one example and fade help on a new case. Skip routine drill after transfer and retest after a delay. Keep review within the chosen subject. Never leak a reserved problem. Leave Feb 24 light. When the time budget is exhausted, offer a short optional step for next time.
+    """
+    private func proposal(_ key:String) -> String {
+        let example = (key == "auto" ? "M" : key)+"1"
+        return """
+        "directive":{"unit":"\(example)","reason":"Why this step, from evidence or a gap","minutes":8,"task":"One precise self-contained request"}
+        Use an eligible syllabus ID. Choose 1–60 whole minutes within the available study time. Keep reason under 400 characters and task under 5000, usually much shorter. Do not reveal the answer or method for a cold test.
+        """
+    }
+    func switchInstructions(_ key:String) -> String {
+        if key == "auto" {
+            let plan = UECPlan.data
+            return [plan.coach,plan.budget,plan.adaptive,scope(key)].joined(separator:"\n")
+        }
+        return [subjectNotes(key),scope(key),Self.decisions,
+                "Choose one step based on the learner's progress in this subject. Do not grade or restart the assessment. Return only a JSON object containing",proposal(key)].joined(separator:"\n")
+    }
+
+    func instructions(_ action:Action, allowTimer:Bool = false) -> String {
+        if action.passive { return "\n" + scope() }
         let plan = UECPlan.data
-        var prompt = "\n"+plan.coach+"\n"+plan.budget
-        if diagnostic { prompt += "\nDiagnose now on Check." }
-        else { prompt += "\nAssessment submitted. Follow the latest unresolved task. Calendar dates are reference material only." }
-        if check { prompt += "\n"+plan.unitCheck+"\nMode CHECK. Include the regular message and checks." }
-        return prompt
+        var parts = [diagnostic || selectedSubject == "auto" ? plan.coach + "\n" + plan.budget : subjectNotes(selectedSubject),scope()]
+        if diagnostic {
+            parts.append("Check all eight initial probes across subjects. Respect intentionally deferred work. Begin the follow-up in Math.")
+        } else if checkingReference {
+            parts.append("Check the chosen reference as written even if it spans subjects. Return to the selected subject for the follow-up.")
+        } else {
+            parts.append("Assessment complete. Follow the latest unresolved step. Calendar dates are reference material only.")
+        }
+        if action == .answer {
+            let example = (selectedSubject == "auto" ? "M" : selectedSubject)+"1"
+            parts.append(plan.unitCheck.replacingOccurrences(of:"Omit directive.",with:"").replacingOccurrences(of:"M1",with:example))
+            parts.append(Self.decisions)
+            parts.append("In this same reply include one next step or correction. Put the explanation in message first. Put the new question only in directive.task. The app appends it. Do not ask the learner to navigate or press Continue. Never credit the new task. Add a sibling field")
+            parts.append(proposal(selectedSubject))
+            if allowTimer { parts.append(Doctrine.optionalTimer) }
+        } else if action == .ask {
+            parts.append("Answer the question directly without grading, then reconnect to the unresolved step. Omit directive and redirect for ordinary questions, including related examples. Only if the learner explicitly asks to change tasks or move on within this subject, set \"redirect\":true and include the new task only in the following sibling field")
+            parts.append(proposal(selectedSubject))
+        } else if action == .hint { parts.append("Give a small hint on this step. No assessment or new task.") }
+        return "\n"+parts.joined(separator:"\n")
     }
     init() {}
-    enum CodingKeys: CodingKey { case index, checked, seen, oral, directive, coverage }
+    enum CodingKeys: CodingKey { case index, checked, seen, oral, directive, coverage, subjectFocus }
     init(from decoder:Decoder) throws {
         let c = try decoder.container(keyedBy:CodingKeys.self)
         index = try c.decode(Int.self,forKey:.index)
@@ -78,6 +172,7 @@ struct UECProgress: Codable {
         seen = try c.decode([Int].self,forKey:.seen)
         oral = try c.decodeIfPresent(OralRound.self,forKey:.oral)
         directive = try c.decodeIfPresent(CoachDirective.self,forKey:.directive)
+        subjectFocus = try c.decodeIfPresent(String.self,forKey:.subjectFocus)
         coverage = try c.decodeIfPresent([String:UnitRecord].self,forKey:.coverage) ?? [:]
         if let r = oral {
             guard !diagnostic, UECPlan.data.oral.indices.contains(r.index), (0...2).contains(r.step) else {
@@ -88,7 +183,8 @@ struct UECProgress: Codable {
         guard valid.contains(index),checked.count <= 71,seen.count <= 71,
               (checked + seen).allSatisfy({valid.contains($0)}) else { throw Failure("Invalid UEC progress.") }
         let ids = Set(UECPlan.data.syllabus.map{$0.id})
-        guard directive.map({!diagnostic && $0.valid}) ?? true,
+        guard UECPace.subjectName(selectedSubject) != nil,
+              directive.map({!diagnostic && $0.valid && eligible($0.unit)}) ?? true,
               coverage.allSatisfy({ids.contains($0.key) && $0.value.valid}) else { throw Failure("Invalid Coach lesson or syllabus evidence.") }
     }
     @discardableResult mutating func record(_ checks:[UnitCheck], assisted:Bool, now:Date) -> Set<String> {
@@ -120,6 +216,12 @@ struct UECProgress: Codable {
 struct UECPace {
     static let timed = [55,56,59,65,66,67]
     static let subjects = [("M","Math"),("P","Physics"),("I","Informatics"),("J","Japanese")]
+    static func subjectName(_ key:String) -> String? {
+        key == "auto" ? "Mixed" : subjects.first { $0.0 == key }?.1
+    }
+    static func activity(_ key:String) -> String {
+        key == "auto" ? "Automatic focus" : "Study " + (subjectName(key) ?? "Math")
+    }
     static var jst:Calendar {
         var calendar = Calendar(identifier:.gregorian)
         calendar.timeZone = TimeZone(identifier:"Asia/Tokyo")!
@@ -219,6 +321,8 @@ extension Lesson {
             goal = UECPlan.data.goal
             c.settings = GoalSettings(date:StudyTransfer.calendarDate.date(from:"2027-02-25"),target:78,weekday:60,weekend:60,reviewPercent:20)
         }
+        // Explicit references temporarily take precedence over a subject lock.
+        if !u.diagnostic { u.subjectFocus = u.selectedSubject }
         u.directive = nil
         u.index = index
         plan = []
@@ -393,14 +497,20 @@ extension Notebook {
 
 extension Notebook {
     // Passed as input data, never interpolated into system instructions.
-    func uecContext(choosing:Bool, now:Date = Date()) -> String {
+    func uecContext(choosing:Bool, now:Date = Date(), subjectFocus:String? = nil) -> String {
         let l = lessons[active]
         guard let c = l.course, let progress = c.uec else { return "" }
         let pace = UECPace(self,now:now)
         let plan = UECPlan.data
-        let prior = progress.directive?.unit ?? "none"
-        let graph = plan.syllabus.map { unit -> String in
-            let label = "\(unit.id) \(unit.title)" + (choosing ? " | needs \(unit.needs.joined(separator:",")) | \(unit.minutes)m" : "")
+        let selected = subjectFocus ?? progress.selectedSubject
+        let switching = choosing && subjectFocus != nil
+        let mixed = selected == "auto" || (!choosing && progress.checkingReference)
+        let prior = switching ? "none" : progress.directive?.unit ?? "none"
+        let graph = plan.syllabus.filter { unit in
+            mixed || progress.eligible(unit.id,subject:selected)
+        }.map { unit -> String in
+            let needs = unit.needs.filter { mixed || progress.eligible($0,subject:selected) }
+            let label = "\(unit.id) \(unit.title) | needs \(needs.joined(separator:",")) | \(unit.minutes)m"
             guard let record = progress.coverage[unit.id] else { return label + " | unknown" }
             let date = UECPace.dateString(Date(timeIntervalSince1970:record.at/1000))
             return label + " | \(date) \(record.result) x\(record.passes) \(record.evidence)"
@@ -410,41 +520,46 @@ extension Notebook {
             .compactMap { $0.history.last }.sorted { $0.date > $1.date }.prefix(6).map {
                 "\(UECPace.dateString($0.date)) \($0.method) \($0.result) \($0.evidence.prefix(300))"
             }
+        let summary = mixed ? pace.subjectSummary : pace.subjectSummary.filter { $0.hasPrefix(UECPace.subjectName(selected) ?? "Math") }
+        let global = mixed ? "Other priorities \(pace.neglected). Reserved dates \(reserve). Oral evidence \(oral)." : ""
         let context = """
         JST \(pace.today), \(pace.days) study days left until 2027-02-25. Time remaining today \(pace.minutes) min. Weekday \(c.settings.weekday), weekend \(c.settings.weekend) min.
-        First-pass estimate \(pace.remaining) min vs focused capacity \(pace.capacity) min. \(pace.forecast). \(pace.subjectSummary.joined(separator:", ")).
-        No recent syllabus check (four or more days) \(pace.neglected).
-        Reserved dates \(reserve). 2027-02-24 is light recall only.
-        Active unit \(prior). Recent oral evidence \(oral).
+        First-pass estimate \(pace.remaining) min vs focused capacity \(pace.capacity) min. \(pace.forecast). \(summary.joined(separator:", ")).
+        Subject \(selected). Active unit \(prior). \(global) 2027-02-24 is light recall only.
         Syllabus with prerequisites and independent pass counts
         \(graph.joined(separator:"\n"))
         """
         if !choosing { return context }
         let schedule = DailyPlan(self,now:now)
         let recent = (learning?.skills ?? [:]).values.compactMap { skill -> String? in
-            guard let a = skill.history.last, a.lesson == l.id else { return nil }
+            guard let a = skill.history.last, a.lesson == l.id, progress.relevant(skill,lesson:l.id,subject:selected) else { return nil }
             return "\(UECPace.dateString(a.date)) \(skill.name) \(a.method) \(a.result) \(a.seconds)s incl pauses, confidence \(a.confidence), delayed \(a.delayed). \(a.evidence.prefix(140))"
         }.sorted(by:>).prefix(18)
         return """
         \(context)
         Goal \(l.goal). Tone \(prefs.personality).
         Recent evidence, due skills and exam feedback. Generic estimates are secondary to the UEC forecast above.
-        \(teachingContext(.daily,plan:schedule,targets:[]))
+        \(teachingContext(.daily,plan:schedule,targets:[],subjectFocus:selected))
         Recent checks \(Array(recent))
-        Previously attempted references (no automatic credit) \(progress.checked.map{plan.rows[$0].title})
-        Previous task \(progress.directive?.task ?? "see history")
-        \(l.coachHistory)
+        Previously attempted references (no automatic credit) \(mixed ? progress.checked.map{plan.rows[$0].title} : [])
+        Previous task \(switching ? "subject changed" : progress.directive?.task ?? "see history")
+        \(switching ? "" : l.coachHistory)
         Study material excerpts \(c.syllabus.prefix(18000))
         """
     }
 
-    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date(), timerMinutes:Int? = nil, requestedAt:Date? = nil) throws {
+    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date(), timerMinutes:Int? = nil, requestedAt:Date? = nil, subjectFocus:String? = nil) throws {
         var l = lessons[active]
         guard let c = l.course, let u = c.uec, !u.diagnostic, !c.quiet, u.oral == nil,
               c.exams.last.map({$0.percent == nil}) != true, l.thoughts.isEmpty, !l.hasPhotoDraft else {
             throw Failure("Finish the current task before asking Coach for another lesson.")
         }
         guard d.valid, let unit = d.topic else { throw Failure("Coach returned an incomplete lesson. Please retry.") }
+        let selected = subjectFocus ?? u.selectedSubject
+        guard UECPace.subjectName(selected) != nil, u.eligible(d.unit,subject:selected) else {
+            throw Failure("Coach offered a task outside this subject. Your current work is unchanged. Try selecting the subject again.")
+        }
+        l.course?.uec?.subjectFocus = selected
         l.course?.uec?.directive = d
         l.phase = .teach
         l.focus = unit.title
@@ -456,7 +571,7 @@ extension Notebook {
         l.page = l.pages.count-1
         let stamp = StudyTimer.milliseconds(now)
         let target = timerMinutes.flatMap { l.allowsTimerOffer(.daily) && (1...d.minutes).contains($0) ? $0 : nil }
-        let action = "Coach, choose next"
+        let action = UECPace.activity(selected)
         l.entries.append(Entry(coach:false,text:action,atMs:StudyTimer.milliseconds(requestedAt ?? now),origin:"action",activity:action))
         l.entries.append(Entry(coach:true,text:d.task,atMs:stamp,origin:"coach",activity:action,timerMinutes:target,studyTopics:[unit.title]))
         lessons[active] = l

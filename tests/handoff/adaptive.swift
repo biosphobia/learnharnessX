@@ -9,7 +9,11 @@ import Foundation
         let choose = CoachDirective(unit:"P1",reason:"gaps",minutes:10,task:"Explain your model")
         precondition((try? book.chooseUEC(choose,now:start)) == nil)
         let old = try JSONDecoder().decode(UECProgress.self,from:Data(#"{"index":14,"checked":[0,14],"seen":[]}"#.utf8))
-        precondition(old.coverage.isEmpty && old.directive == nil)
+        precondition(old.coverage.isEmpty && old.directive == nil && old.subjectFocus == nil)
+        for invalid in ["Nope","M"] {
+            let sample = #"{"index":14,"checked":[0,14],"seen":[],"subjectFocus":"\#(invalid)","directive":{"unit":"P1","reason":"test","minutes":8,"task":"explain"}}"#
+            precondition((try? JSONDecoder().decode(UECProgress.self,from:Data(sample.utf8))) == nil)
+        }
         let initial = UECPace(book,now:start)
         precondition(initial.days == 71 && initial.capacity == 2688)
         book.accept(Reply(message:"Good",unitChecks:[first]),action:.answer,targets:[],now:start)
@@ -17,7 +21,7 @@ import Foundation
         precondition(diagnostic.checked == [0] && diagnostic.coverage["M1"]?.passes == 1)
         let invalid = CoachDirective(unit:"A999",reason:"error",minutes:5,task:"Not a topic")
         precondition((try? book.chooseUEC(invalid,now:start)) == nil)
-        try book.chooseUEC(choose,now:start)
+        try book.chooseUEC(choose,now:start,subjectFocus:"auto")
         var l = book.lessons[0]
         precondition(l.phase == .teach && l.page == 1 && l.entries.last?.text == choose.task)
         precondition(l.course?.uec?.directive == choose && l.course?.uec?.coverage["P1"] == nil)

@@ -26,8 +26,10 @@ struct Lessons:View {
                         Text("\(n+1).  \(step)").foregroundStyle(s.lesson.focus == step ? Color.mint : Color.primary)
                     }
                     if !s.lesson.focus.isEmpty { Text("Now · "+s.lesson.focus).bold() }
-                    Button("Return to teaching") { s.lesson.phase = s.lesson.plan.isEmpty ? .probe : .teach; dismiss() }.disabled(s.busy)
-                    Button("Practice this topic") { dismiss(); s.send(.next) }.disabled(s.busy)
+                    if s.course.uec == nil {
+                        Button("Return to teaching") { s.lesson.phase = s.lesson.plan.isEmpty ? .probe : .teach; dismiss() }.disabled(s.busy)
+                        Button("Practice this topic") { dismiss(); s.send(.next) }.disabled(s.busy)
+                    }
                 }
                 Section("Reasoning connections") {
                     if s.lesson.ideas.isEmpty { Text("Submit your reasoning with Check to build a record here.") }
@@ -39,8 +41,8 @@ struct Lessons:View {
                             Text(due <= Date() ? "Due for recall" : "Review "+due.formatted(date:.abbreviated,time:.omitted)).foregroundStyle(.mint)
                         }
                     }
-                    Button("Extra mixed review") { dismiss(); s.send(.review) }
-                        .disabled(s.busy || DailyPlan(s.book).due.isEmpty)
+                    Button("Extra review") { dismiss(); s.send(.review) }
+                        .disabled(s.busy || s.independent || s.book.targets(.review,plan:DailyPlan(s.book)).isEmpty)
                 }
             }.studyList().navigationTitle("Lessons").toolbar { Button("Done") { dismiss() } }
         }

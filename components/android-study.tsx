@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forecast, left, level, plan, type Ledger } from "../src/core/android-study/engine.ts";
 import { SwitchDevices, ToolView } from "./study-mobile";
 import {UECCard} from "./uec-plan";
@@ -9,12 +9,13 @@ import {CoachPanel} from "./study-coach-panel";
 import {PhotoStrip, WorkPhotos} from "./work-photos";
 import type {TaggedPhoto} from "../src/core/android-study/photos";
 import {StudyStopwatch} from "./study-stopwatch";
-import {pendingOffer} from "../src/core/android-study/stopwatch";
+import {current as activeRun, pendingOffer} from "../src/core/android-study/stopwatch";
 import {StudyProgress} from "./study-progress";
 
 import {ArrowDownUp, ArrowUp, BookOpen, ChevronDown, LoaderCircle, PenLine, Search, Settings, X} from "lucide-react";
 import coach from "../src/core/android-study/version.json";
-import {DeskTitle, ExchangeHistory, StudyNavigation} from "./study-desk";
+import {ConfidenceScale, DeskTitle, EarlierTurns, GuidedReply, StudyNavigation, SubjectPicker} from "./study-desk";
+import { confidenceLabel } from "../src/core/android-study/confidence";
 import {usePracticeDraft} from "./use-practice-draft";
 import "./study-desk.css";
 
@@ -57,11 +58,34 @@ export default function AndroidStudy() {
         oral=c?.uec?.oral;
  const {answer,type,photos,setPhotos,confidence,rate,status,restore,clear} = usePracticeDraft(c);
  const photo=photos.length>0;
+ const hasDraft=!!answer || photo || confidence!=="Unrated";
+ const [firstTurn,setFirstTurn]=useState(0);
+ // When a reply arrives, keep earlier turns above it. Only follow a new
+ // reply if the learner has not scrolled back to read while Coach worked.
+ const nextScroll=useRef<number | "reply" | null>(null);
+ const savedScroll=useRef(new Map<string,number>());
+ useLayoutEffect(()=>{
+  const target=nextScroll.current;
+  nextScroll.current=null;
+  const host=root.current;
+  if (!host || target===null)return;
+  if (target!=="reply") { host.scrollTop=target; return; }
+  const card=document.getElementById("question");
+  if (!card)return;
+  const timer=host.querySelector(".timing");
+  const top=host.getBoundingClientRect().top+
+   (timer && getComputedStyle(timer).position==="sticky" ? timer.getBoundingClientRect().height : 0)+10;
+  const delta=card.getBoundingClientRect().top-top;
+  if(delta < -2 || delta > host.clientHeight*.28) host.scrollTop+=delta;
+ },[tab,db]);
+
 	function go(t: string) {
+		if (t===tab) return;
+		savedScroll.current.set(tab,root.current?.scrollTop??0);
+		nextScroll.current=savedScroll.current.get(t)??0;
 		show(t);
         tick(Date.now());
         setSync(false);
-		root.current?.scrollTo(0, 0);
 	}
 	async function send(body?: Body, dest?: string) {
 		if (lock.current||processing) return;
@@ -74,6 +98,7 @@ export default function AndroidStudy() {
 			!confirm("Leave your unsent response and start a different task?")
 		)
 			return;
+		const scrollAtSend=root.current?.scrollTop??0;
 		lock.current = true;
 		wait(true);
 		warn("");
@@ -132,7 +157,7 @@ export default function AndroidStudy() {
 						Math.floor(next.work.reduce((n, w) => n + w.seconds, 0) / 60) +
 						" min recorded",
 				);
-				go(exam && exam.percent === undefined ? "Exam" : "Today");
+				show(exam && exam.percent === undefined ? "Exam" : "Today");
 			}
 			if(result.imported||!body||exam?.index!==e?.index||exam?.end||(!form&&body.op==="move"&&body.photos!==undefined)){
     // A tag can be edited while an earlier autosave is in flight.
@@ -149,7 +174,21 @@ export default function AndroidStudy() {
 			if (exam && !exam.end && tab !== "Exam") go("Exam");
             else if (exam && !form && body?.op==="move" && (e?.index!==exam.index || exam.end)) go("Exam");
 			else if (dest) go(dest);
-			else if (!body) go(exam && exam.percent === undefined ? "Exam" : active.goal ? "Today" : "Plan");
+			else if (!body) show(exam && exam.percent === undefined ? "Exam" : active.goal ? "Today" : "Plan");
+			const last = Math.max(0,active.history.length-1);
+			const op = body && !form ? body.op : undefined;
+			if (!body || result.imported || !c || active.id!==c.id ||
+				["uec","oral","oralStop","select","new"].includes(String(op)) ||
+				(body && !form && op==="turn" && (body.subjectFocus || !!c.uec?.oral!==!!active.uec?.oral ||
+					(c.uec && !c.uec.checked.includes(0) && active.uec?.checked.includes(0))))) {
+				savedScroll.current.clear();
+				setFirstTurn(last);
+				nextScroll.current=0;
+			} else if (op==="turn" && dest==="Today" && last!==c.history.length-1) {
+				// Bounded window for long sessions with notebook photos.
+				setFirstTurn(start=>Math.max(start,last-8));
+				if (tab!=="Today" || (root.current?.scrollTop??0)>=scrollAtSend-90) nextScroll.current="reply";
+			}
    return true;
 		} catch (x) {
 			warn(x instanceof Error ? x.message : "Could not save.");
@@ -244,9 +283,9 @@ export default function AndroidStudy() {
 			["Mock", "Mark"].includes(action) ? "Exam" : "Today",
 		);
 	}
-	const button = (action: string, main = false) => (
+	const button = (action: string, main = false, label = action) => (
 		<button key={action} className={main ? "go" : ""} disabled={["Check my work","Ask"].includes(action)&&!answer.trim()&&!photo} onClick={() => turn(action)}>
-			{action}
+			{label}
 		</button>
 	);
 	const paperInput = <WorkPhotos key={running?"mock"+e.index:"practice"+c.id}
@@ -259,10 +298,13 @@ export default function AndroidStudy() {
  const expiredDraft=!!running && !seconds && dirtyExam;
  const visibleTools=tools.filter(t=>query.toLowerCase().trim().split(/\s+/).every(w=>
    [t.current.title,t.current.summary,t.current.prompt].join(" ").toLowerCase().includes(w)));
- // Keep the current question and answer field above the written practice controls.
  const written=tab==="Today" && !oral && !!c.uec;
- const routeCard=!pending && (tab==="Plan" || tab==="Map" || (tab==="Today"&&!!c.uec)) &&
-  <UECCard suggest={suggest} key={c.id} db={db} now={now} blocked={!!answer||!!photo||busy} send={send}/>;
+ const diagnosed=!!c.uec?.checked.includes(0);
+ const focused=written && diagnosed && !pending;
+ const routeCard=!pending && (tab==="Map" || (tab==="Plan" && (!c.uec || oral)) || (tab==="Today" && oral)) &&
+  <UECCard key={c.id} db={db} now={now} blocked={hasDraft||busy} send={send}/>;
+ const timer=<StudyStopwatch question={running?e.index+1:undefined} key={"timer-"+c.id} timer={c.timer} busy={busy||processing} send={send}/>;
+ const ticking=!!activeRun(c.timer);
 	const topic = (id: string) => {
 		const s = db.skills[id]!,
 			last = s.attempts.at(-1);
@@ -280,7 +322,7 @@ export default function AndroidStudy() {
 					.map((a, i) => (
 						<section key={i}>
 							<small>
-								{new Date(a.at).toLocaleDateString()} · {a.result} · {a.confidence} confidence
+								{new Date(a.at).toLocaleDateString()} · {a.result} · {confidenceLabel(a.confidence)}
 							</small>
 							<CoachPanel text={a.evidence}/>
 							<p>{a.error}</p>
@@ -301,7 +343,7 @@ export default function AndroidStudy() {
                 </header>
 				{sync && (
 					<SwitchDevices revision={db.revision}
-						blocked={busy || processing || examPhotos!==undefined || !!(running && draft !== e.items[e.index]!.answer) || !!photo || !!answer}
+						blocked={busy || processing || examPhotos!==undefined || !!(running && draft !== e.items[e.index]!.answer) || hasDraft}
 						load={(f) => void send(f)}
 					/>
 				)}
@@ -310,15 +352,15 @@ export default function AndroidStudy() {
 				<fieldset disabled={processing||(busy && !running)}>
 					{!running && (
 						<>
-							<div className="topic-row">
-                                <select aria-label="Subject" value={db.active} disabled={!!answer||!!photo}
+							{(!c.uec || tab==="Plan") && <div className="topic-row">
+                                <select aria-label="Course" value={db.active} disabled={hasDraft||!!oral}
                                   onChange={ev=>send({op:"select",index:+ev.target.value},"Today")}>
                                     {db.courses.map((s,i)=>(
                                         <option value={i} key={s.id}>{s.uec?"UEC 2027 · "+s.target+"% target":s.goal||"New subject"}</option>
                                     ))}
                                 </select>
                                 <ChevronDown size={18} aria-hidden/>
-                            </div>
+                            </div>}
                             <StudyNavigation tab={tab} oral={!!oral} go={go}/>
 						</>
 					)}
@@ -333,9 +375,21 @@ export default function AndroidStudy() {
 							<LoaderCircle aria-hidden className="spin" size={18}/> Saving or waiting for Coach…
 						</div>
 					)}
-					{(tab==="Today"||tab==="Exam")&&<StudyStopwatch question={running?e.index+1:undefined} key={"timer-"+c.id} timer={c.timer} busy={busy||processing} send={send}/>}
-     {tab==="Progress"&&<StudyProgress db={db} now={now}/>}
-     {!written&&routeCard}
+					{(tab==="Today"||tab==="Exam") && (!focused || ticking) && timer}
+					{focused && c.uec && <>
+						<div className="lesson-tools">
+							<SubjectPicker progress={c.uec} blocked={hasDraft||c.quiet||busy||processing}
+								change={subjectFocus=>turn("Continue",{subjectFocus})}/>
+							{!ticking && timer}
+						</div>
+						{hasDraft && <div className="switch-hint">Send or clear your draft to switch subjects.</div>}
+					</>}
+					{(tab==="Progress" || tab==="Map") && <div className="progress-tabs" role="group" aria-label="Progress views">
+						<button aria-pressed={tab==="Progress"} onClick={()=>go("Progress")}>Activity</button>
+						<button aria-pressed={tab==="Map"} onClick={()=>go("Map")}>Learning map</button>
+					</div>}
+					{tab==="Progress"&&<StudyProgress db={db} now={now}/>}
+					{routeCard}
      {tab === "Today" && (
 						<>
 							{!oral&&!c.uec&&<section className="summary">
@@ -366,13 +420,14 @@ export default function AndroidStudy() {
 								<button onClick={() => go("Plan")}>Set goal</button>
 							) : (
 								<>
+									{latest && <EarlierTurns key={c.id} history={c.history} start={firstTurn}/>}
 									{latest ? (
                                         <section className="lesson-panel" id="question">
                                             <div className="panel-top">
                                               <span className="caption"><BookOpen size={17}/>
                                                 {latest.speaker==="Coach"?"Coach":"Your message"}
                                                 {c.quiet?" · Independent":c.exercise?.review?" · Recall":""}
-                                                {written&&c.uec?.directive?.task===latest.text?" · "+c.uec.directive.minutes+" min":""}
+                                                {written&&c.uec?.directive&&latest.text.includes(c.uec.directive.task)?" · "+c.uec.directive.minutes+" min":""}
                                               </span>
                                               <button className="compact" onClick={()=>revealSection("answer")}><PenLine size={15}/>Answer</button>
                                             </div>
@@ -383,7 +438,7 @@ export default function AndroidStudy() {
               <button type="button" onClick={()=>void send({op:"timer",mode:"dismiss"})}>No thanks</button>
              </div>
             )}
-            <CoachPanel text={latest.text} />
+            <GuidedReply text={latest.text} directive={written ? c.uec?.directive : undefined}/>
 										</section>
 									) : (
 										<p>Start with a diagnostic. Show the steps you trust and flag anything you’re unsure about.</p>
@@ -407,41 +462,37 @@ export default function AndroidStudy() {
 									{latest && (
                                         <section className="answer-card" id="answer">
                                             <div className="reply-top">
-                                                <span className="caption"><PenLine size={17}/>Your answer</span>
+                                                <span className="caption"><PenLine size={17}/>{c.quiet?"Your answer":"Your reply"}</span>
                                                 <button className="compact" onClick={()=>revealSection("question")}><ArrowUp size={15}/>Question</button>
                                             </div>
                                             <textarea rows={3} maxLength={20000} aria-label="Your answer"
                                                 lang={oral?"ja":undefined}
-                                                placeholder={oral?"日本語で説明してください…":"Write your reasoning or attach your notebook pages below."}
+                                                placeholder={oral?"日本語で説明してください…":c.quiet?"Show your steps or attach your working.":"Show your steps, ask a question or tell Coach where to go next."}
                                                 value={answer} onChange={ev=>type(ev.target.value)}/>
-                                            {paperInput}
-                                            <label className="confidence">
-                                                Confidence
-                                                <select value={confidence} onChange={ev=>rate(ev.target.value)}>
-                                                    {["Unrated","Low","Medium","High"].map(x=><option key={x}>{x}</option>)}
-                                                </select>
-                                            </label>
+                                            <div className="reply-tools">
+                                                {paperInput}
+                                                {!c.quiet && button("Hint")}
+                                            </div>
+                                            <ConfidenceScale value={confidence} rate={rate}/>
                                             <div className="line submit-row">
                                                 {oral?<button className="go" disabled={!answer.trim()&&!photo} onClick={()=>turn("Check my work")}>{oral.step===2?"Finish and grade":"Submit explanation"}</button>:button("Check my work",true)}
                                                 {c.uec&&!c.uec.checked.includes(0)&&!answer&&!photo&&<button onClick={()=>type("1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?  8 ?")}>Fill in gaps</button>}
-                                                {!c.quiet && button("Hint")}
-                                                {!c.quiet && button("Ask")}
+                                                {!c.quiet && button("Ask",false,"Ask Coach")}
                                             </div>
-                                            {(status||answer||photo)&&<div className="draft-row">
+                                            {(status||hasDraft)&&<div className="draft-row">
                                                 <span role="status">{status}</span>
-                                                {(answer||photo)&&<button className="compact" onClick={()=>{if(confirm("Discard this unsent answer and its photos?"))clear(c)}}>Discard draft</button>}
+                                                {hasDraft&&<button className="compact" onClick={()=>{if(confirm("Discard this unsent answer and its photos?"))clear(c)}}>Discard draft</button>}
                                             </div>}
                                         </section>
                                     )}
-                                    <ExchangeHistory key={c.id+"-history-"+c.history.length} history={c.history}/>
-                                    {!oral&&<>
-									{written?routeCard:<hr style={{ margin: "16px 0" }} />}
-									<div className="line">
-										{!c.uec&&button(c.route.length ? "Continue" : "Begin", true)}
-										{p.due.length > 0 && button("Extra review")}
-									</div>
-									<details>
+                                    {!oral && !c.quiet && <>
+									{!c.uec && !latest && button("Begin",true)}
+									<details className="practice-options">
 										<summary>Practice options</summary>
+										<div className="line">
+											{!c.uec && latest && button("Continue")}
+											{!c.uec && p.due.length > 0 && button("Extra review")}
+										</div>
 										<div className="line">
 											{[
 												"Teach Coach",
@@ -459,7 +510,7 @@ export default function AndroidStudy() {
 					)}
 					{tab === "Map" && (
 						<>
-							<h1>Learning map</h1>
+							{!c.uec && <h1>Learning map</h1>}
 							{!c.uec&&<section>
 								<h2>
 									{!c.route.length
@@ -485,7 +536,7 @@ export default function AndroidStudy() {
 							</section>}
 							<h2>Planned recall</h2>{!p.picks.length&&<p className="subtle">No recall scheduled right now.</p>}
 							{p.picks.map(topic)}
-							<h2>Current subject</h2>{!c.route.length&&<p className="subtle">Complete a check with Coach to start your skill map.</p>}
+							<h2>{c.uec?"All UEC skills":"Current subject"}</h2>{!c.route.length&&<p className="subtle">Complete a check with Coach to start your skill map.</p>}
 							{c.route.map(topic)}
 						</>
 					)}
@@ -697,7 +748,7 @@ export default function AndroidStudy() {
 									</p>
 								))}
 							</section>
-							<button onClick={() => send({ op: "new" }, "Plan")}>＋ Add subject</button>
+							<button disabled={hasDraft||!!oral} onClick={() => send({ op: "new" }, "Plan")}>＋ Add course</button>
 						</>
 					)}
 					{tab === "Exam" && (

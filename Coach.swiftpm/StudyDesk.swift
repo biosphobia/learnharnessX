@@ -29,7 +29,9 @@ struct StudyDesk:View {
                             Button(s.course.route.isEmpty ? "Diagnose and map my goal" : "Continue studying") { run(s.course.route.isEmpty ? .diagnose : .daily) }
                                 .buttonStyle(.borderedProminent).disabled(s.busy || s.lesson.goal.isEmpty)
                         }
-                        if !plan.due.isEmpty { Button("Extra mixed review") { run(.review) } }
+                        if !s.book.targets(.review,plan:plan).isEmpty {
+                            Button("Extra review") { run(.review) }.disabled(s.busy || s.independent)
+                        }
                     } header: { Text("Today") }
                     Section("Progress") {
                         NavigationLink { StudyProgressView(s:s) } label: { Label("Progress and daily log",systemImage:"chart.bar.fill") }
@@ -160,12 +162,11 @@ struct SkillDetail:View {
             }
             Section("Independent evidence") {
                 ForEach(Concept.dimensions,id:\.self) { axis in
-                    let attempts = c.history.filter { axis == "calibration" ? ["Confident","Guessing"].contains($0.confidence) : $0.axes.contains(axis) }
-                    let successes = attempts.filter { a in
-                        if axis == "calibration" { return (a.confidence == "Confident" && a.success) || (a.confidence == "Guessing" && !a.success) }
-                        return a.success
+                    let outcomes = c.history.compactMap { a -> Bool? in
+                        if axis == "calibration" { return StudyConfidence.calibration(a.confidence, success:a.success) }
+                        return a.axes.contains(axis) ? a.success : nil
                     }
-                    LabeledContent(axis.capitalized,value:attempts.isEmpty ? "Unknown" : "\(successes.count) / \(attempts.count)")
+                    LabeledContent(axis.capitalized,value:outcomes.isEmpty ? "Unknown" : "\(outcomes.filter { $0 }.count) / \(outcomes.count)")
                 }
             }
             Section("Attempts and repairs") {
@@ -175,7 +176,7 @@ struct SkillDetail:View {
                         CoachText(attempt.evidence)
                         if let mistake = attempt.mistake { Text(mistake).foregroundStyle(.orange) }
                         if let repair = attempt.repair { Text(repair).foregroundStyle(.mint) }
-                        Text("\(attempt.method) · \(attempt.seconds) s · \(attempt.confidence)").font(.caption)
+                        Text("\(attempt.method) · \(attempt.seconds) s · \(StudyConfidence.label(attempt.confidence))").font(.caption)
                     }
                 }
             }

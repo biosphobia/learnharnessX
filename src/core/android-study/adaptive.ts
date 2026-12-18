@@ -6,6 +6,21 @@ import data from "./uec.json" with {type:"json"};
 
 export const units = new Map(data.syllabus.map(unit => [unit.id, unit]));
 export const subjects = {M: "Math", P: "Physics", I: "Informatics", J: "Japanese"};
+export const subjectFocus = z.enum(["M", "P", "I", "J", "auto"]);
+export type SubjectFocus = z.infer<typeof subjectFocus>;
+
+/** Older notebooks resume the active subject. A new diagnosis leads into Math. */
+export function effectiveSubject(u: UECProgress): SubjectFocus {
+ return u.subjectFocus ?? (u.directive?.unit[0] as keyof typeof subjects | undefined) ?? "M";
+}
+
+export function permits(subject: SubjectFocus, id: string) {
+ return subject === "auto" || id.startsWith(subject);
+}
+
+export const focusActivity = (subject: SubjectFocus) =>
+ subject === "auto" ? "Automatic focus" : "Study " + subjects[subject];
+
 const code = z.string().refine(id => units.has(id));
 const note = (max:number) => z.string().trim().min(1).max(max);
 const outcome = z.object({result:z.enum(["miss","assisted","independent"]), evidence:note(300)});
@@ -22,7 +37,7 @@ export function sealed(i:number, now:number){
 }
 
 // Legacy checked[] records that a reference was submitted. It never certifies an outcome.
-export function recordUnits(u:UECProgress, checks:unknown, helped:boolean, at:number) {
+export function recordUnits(u:UECProgress, checks:unknown, helped:boolean, at:number, scope=effectiveSubject(u)) {
  if(!Array.isArray(checks))return;
  const seen = new Set<string>();
  for (const item of checks.slice(0,8)){
@@ -30,7 +45,7 @@ export function recordUnits(u:UECProgress, checks:unknown, helped:boolean, at:nu
   if(!parsed.success)continue;
   const {unit,evidence}=parsed.data;
   const prev=u.coverage?.[unit];
-  if(seen.has(unit)||(prev && prev.at>at))continue;
+  if(!permits(scope,unit)||seen.has(unit)||(prev && prev.at>at))continue;
   seen.add(unit);
   const result=helped && parsed.data.result==="independent" ? "assisted" : parsed.data.result;
   const passes=result!=="independent" ? 0 : !prev?.passes ? 1 :
@@ -83,23 +98,40 @@ export function pace(db:Ledger, now:number, c=db.courses[db.active]!) {
   rehearsal:paper===undefined?undefined:data.rows[paper]!.title};
 }
 
-export function routeContext(db:Ledger, now:number, choosing:boolean) {
- const c=db.courses[db.active]!,u=c.uec!;
+export function routeContext(db:Ledger, now:number, choosing:boolean, subject?:SubjectFocus, scope?:SubjectFocus) {
+ const u=db.courses[db.active]!.uec!;
+ const focus=subject??effectiveSubject(u);
+ // The diagnostic can assess all four subjects, but the follow-up is focused.
+ const visible=scope??focus;
+ const allowed=(id:string)=>permits(visible,id);
  return {
-  mode:choosing?"CHOOSE":"CHECK", current:u.directive,
-  syllabus:data.syllabus.map(({id,title,needs,minutes})=>choosing?{id,title,needs,minutes}:{id,title}),
-  progress:u.coverage??{},
-  ...(choosing ? {today:japanDay(now),previousReferenceAttempts:u.checked.map(i=>data.rows[i]!.title)}:{})
+  mode:choosing?"CHOOSE":"CHECK", subjectFocus:focus,
+  current:u.directive && permits(focus,u.directive.unit) ? u.directive : undefined,
+  syllabus:data.syllabus.filter(x=>allowed(x.id)).map(({id,title,needs,minutes})=>({
+    id,title,needs:needs.filter(allowed),minutes
+  })),
+  progress:Object.fromEntries(Object.entries(u.coverage??{}).filter(([id])=>allowed(id))),
+  today:japanDay(now),
+  previousReferenceAttempts:choosing&&visible==="auto"?u.checked.map(i=>data.rows[i]!.title):undefined,
  };
 }
 
-export function choose(c:Course,raw:unknown,now:number,requestedAt=now) {
+export function assign(c:Course, next:z.infer<typeof directive>, now:number) {
+ const u=c.uec!;
+ u.directive=next;
+ c.exercise={start:now,review:!!u.coverage?.[next.unit]?.passes,help:false,targets:[],method:"Coach · "+next.unit};
+}
+
+export function choose(c:Course,raw:unknown,now:number,requestedAt=now,subject?:SubjectFocus) {
  const u=c.uec!;
  if(!u.checked.includes(0)||c.quiet||u.oral)throw Error("Finish the current independent attempt first.");
  const {directive:next,timerMinutes}=z.object({directive,timerMinutes:z.unknown().optional()}).parse(raw);
- u.directive=next;
- c.exercise={start:now,review:!!u.coverage?.[next.unit]?.passes,help:false,targets:[],method:"Coach · "+next.unit};
- const activity="Coach, choose next";
+ const focus=subject??effectiveSubject(u);
+ if(!permits(focus,next.unit))throw Error("Coach returned a task for a different subject. Retry the switch.");
+ // Commit the switch only after validation, leaving the previous task usable on failure.
+ if(subject!==undefined)u.subjectFocus=subject;
+ assign(c,next,now);
+ const activity=focusActivity(focus);
  c.history.push(
   {speaker:"You",origin:"action",atMs:requestedAt,activity,text:activity},
   {speaker:"Coach",origin:"coach",atMs:now,activity,text:next.task,studyTopics:[units.get(next.unit)!.title],

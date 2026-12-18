@@ -271,7 +271,7 @@ private struct ProgressDay: View {
                 CoachText(a.evidence)
                 if let mistake = a.mistake, !mistake.isEmpty { Text("Gap · " + mistake) }
                 if let repair = a.repair, !repair.isEmpty { Text("Try next · " + repair).bold() }
-                Text(a.method + " · " + a.confidence).font(.caption)
+                Text(a.method + " · " + StudyConfidence.label(a.confidence)).font(.caption)
             } label: {
                 VStack(alignment: .leading) {
                     Text(topic).bold()

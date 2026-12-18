@@ -91,6 +91,29 @@ struct Lesson: Identifiable, Codable {
     var hasPhotoDraft:Bool { draftPhotos?.isEmpty == false }
     var confidence = "Unrated"
 }
+
+// Keep old notebook values intact. Only an explicit rating changes the stored string.
+enum StudyConfidence {
+    static func score(_ value:String) -> Int? {
+        switch value {
+        case "1", "Guessing", "Low": return 1
+        case "2": return 2
+        case "3", "Unsure", "Medium": return 3
+        case "4": return 4
+        case "5", "Confident", "High": return 5
+        default: return nil
+        }
+    }
+    static func label(_ value:String) -> String {
+        guard let n = score(value), String(n) == value else { return value }
+        return "Confidence \(n)/5"
+    }
+    static func calibration(_ value:String, success:Bool) -> Bool? {
+        guard let n = score(value), n != 3 else { return nil }
+        return (n > 3) == success
+    }
+}
+
 struct Preferences: Codable {
     var live = false, readAloud = false, pencilOnly = true
     var pause = 4.0, spacing = 35.0
@@ -138,6 +161,8 @@ struct Reply: Decodable {
     var topics:[TopicPlan]?
     var checks:[Judgment]?
     var unitChecks:[UnitCheck]?
+    var directive:ProposedStep?
+    var redirect:Bool?
     var method:String?
     var pluginPrompt:String?
     var pluginWhy:String?
@@ -226,7 +251,7 @@ enum Doctrine {
     static let shared = """
     Teach any subject for deep, transferable understanding. Fit vocabulary to demonstrated understanding.
     Work one reasoning step at a time. Ask one short, diagnostic question, then wait. Use a concise example before abstraction.
-    Distinguish what the learner said, what you inferred and what remains uncertain. Consider confidence separately from correctness.
+    Distinguish what the learner said, what you inferred and what remains uncertain. Consider confidence separately from correctness. Confidence is optional, from 1 (guessing) through 3 (unsure) to 5 (certain). Unrated means no self-assessment. Use a mismatch to probe the reasoning, never to change a grade.
     For math and science check assumptions, domains, units, sign, scale, boundary cases and limiting behavior when relevant.
     Make equations legible in Unicode plain text, no LaTeX delimiters. Pair symbolic moves with physical or geometric intuition.
     Use short paragraphs. Give each numbered item its own line with the original question number and a closing parenthesis. Put a long equation on a separate line. For detailed feedback use brief headings on their own lines. Avoid dense tables and decorative symbols.
@@ -244,7 +269,7 @@ enum Doctrine {
         Find the smallest set of facts they can accept as obviously true. Verify each shaky premise. Show why a problem demands the next move. Before each meaningful new step, pose a motivating prediction without revealing the answer. When they respond, first resolve their prediction explicitly, explain why, then check with a different problem solvable using only what has been established. A missed prediction is not a failed check. Explain how they could discover it themselves. Repair the first broken link, then resume. Compress loose facts into a small set of generators. Ask for a fresh derivation, counterexample or transfer before concluding. Never assume that seeing a solution establishes mastery.
         """,
         Phase.practice.rawValue:"""
-        Privately solve and check each problem before posing it. Don't name the target or give away the method. Interleave old and due ideas. Vary surfaces. Train recall, then discrimination between confusable methods, then composition. Target effortful success near 85% per decision. If stuck give the smallest useful nudge. After conclusion give honest feedback and wait for Next problem. Repeat missed moves in new settings, never the same immediate exercise.
+        Privately solve and check each problem before posing it. Don't name the target or give away the method. Interleave old and due ideas. Vary surfaces. Train recall, then discrimination between confusable methods, then composition. Target effortful success near 85% per decision. If stuck give the smallest useful nudge. After conclusion give honest feedback and the next useful challenge in one reply. Repeat missed moves in new settings, never the same immediate exercise.
         """,
         "Live feedback":"""
         During observation stay SILENT unless the requested trigger clearly applies. Give at most one brief cue, never solve or grade. For Think aloud answer direct spoken questions even if observations are off. Otherwise stay SILENT unless observation is enabled and warranted. Respect unfinished work and self-correction. Don't repeat recent hints.

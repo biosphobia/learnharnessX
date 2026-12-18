@@ -1,3 +1,4 @@
+import { confidenceValues } from "../core/android-study/confidence.ts";
 // The Android host binds a different loopback port on every launch. A draft
 // belongs to the app's private data directory, outside the study ledger.
 import fs from "node:fs";
@@ -16,7 +17,7 @@ const tag = pages.element.shape.tag;
 const fields = {
 	key: z.string().length(64),
 	answer: z.string().max(20000),
-	confidence: z.enum(["Unrated", "Low", "Medium", "High"]),
+	confidence: z.enum(confidenceValues),
 };
 const manifest = z.object({
 	...fields, version: z.uuid(),

@@ -227,3 +227,71 @@ let learnedBytes = try JSONEncoder().encode(training)
 let loadedBook = try JSONDecoder().decode(Notebook.self,from:learnedBytes)
 precondition(loadedBook.learning?.skills["vectors"]?.history.last?.mistake == "Mixed sine and cosine")
 print("PASS: DAG guard, delayed recall, hints, lapses, 1000-skill queue, daily rollover, held-out files, timed scoring, math, persistence")
+
+// Follow-ups belong to the same reply and page. Grade the old work before
+// opening the next exercise, even when the question has changed.
+do {
+    var course = Notebook()
+    let now = Date(timeIntervalSince1970:1_797_285_000)
+    course.lessons[0].loadUEC(0,now:now)
+    let sheet = course.lessons[0].pages[0].id
+    let physics = CoachDirective(unit:"P1",reason:"kinematics",minutes:8,task:"Predict the motion.")
+    precondition((try? course.chooseUEC(physics,subjectFocus:"P")) == nil)
+    course.lessons[0].confidence = "4"
+    var speech = MessageStream()
+    let first = speech.feed(#"{"message":"Check the sign. Use the graph.","unitChecks":[{"unit":"P1","result":"miss","evidence":"Diagnostic"}],"checks":[{"name":"Signs","result":"miss","evidence":"Slip","dimensions":["execution"]}],"directive":{"unit":"M1","task":"How does x change?","minutes":8,"reason":"Signs"}}"#)
+    let response = try speech.finish()
+    course.accept(response,action:.answer,targets:[],now:now.addingTimeInterval(25),requestedAt:now.addingTimeInterval(20))
+    let lesson = course.lessons[0]
+    let u = lesson.course!.uec!
+    precondition(u.selectedSubject == "M" && !u.diagnostic && u.directive?.unit == "M1")
+    precondition(u.coverage["P1"]?.result == "miss" && u.coverage["M1"] == nil)
+    precondition(lesson.entries.count == 2 && lesson.page == 0 && lesson.pages[0].id == sheet)
+    precondition(lesson.entries.last?.text == "Check the sign. Use the graph.\n\nHow does x change?")
+    precondition((first ?? "") + speech.remainingSpeech(lesson.entries.last!.text) == lesson.entries.last!.text)
+    precondition(course.learning?.work.last?.seconds == 20 && course.learning?.skills["signs"]?.history.last?.confidence == "4")
+    precondition(lesson.exercise?.start == now.addingTimeInterval(25))
+    precondition(!u.instructions(.answer).contains("Omit directive"))
+    precondition(u.instructions(.voice).contains("Math"))
+    precondition(!u.switchInstructions("P").contains("Rotate at-risk"))
+    precondition(!course.uecContext(choosing:true,subjectFocus:"P").contains("How does x change?"))
+    func decode(_ json:String) throws -> Reply {
+        try JSONDecoder().decode(Reply.self,from:Data(json.utf8))
+    }
+    let unrelated = try decode(#"{"message":"A physics analogy.","redirect":true,"directive":{"unit":"P1","task":"Change subject","minutes":8,"reason":"Drift"}}"#)
+    let related = try decode(#"{"message":"Use a smaller example.","directive":{"unit":"M2","task":"Another question","minutes":8,"reason":"Related"}}"#)
+    for reply in [unrelated,related] {
+        course.accept(reply,action:.ask,targets:[],now:now)
+        precondition(course.lessons[0].course?.uec?.directive == u.directive)
+        precondition(course.lessons[0].exercise?.start == lesson.exercise?.start)
+        precondition(course.lessons[0].entries.last?.text == reply.message)
+    }
+    precondition(course.learning?.work.count == 1 && course.lessons[0].assisted == true)
+    let redirected = try decode(#"{"message":"As requested.","redirect":true,"directive":{"unit":"M2","task":"Factor x²−1.","minutes":8,"reason":"Algebra"}}"#)
+    course.accept(redirected,action:.ask,targets:[],now:now)
+    precondition(course.lessons[0].course?.uec?.directive?.unit == "M2" && course.lessons[0].assisted == false)
+    precondition(course.learning?.work.count == 1)
+    let broken = try decode(#"{"message":"Useful feedback.","directive":{"task":3}}"#)
+    course.accept(broken,action:.answer,targets:[],now:now)
+    precondition(course.lessons[0].entries.last?.text == "Useful feedback." && course.lessons[0].course?.uec?.directive?.unit == "M2")
+    let timed = try decode(#"{"message":"Try this once.","timerMinutes":3,"directive":{"unit":"M1","task":"Try this once.","minutes":5,"reason":"Recall"}}"#)
+    course.accept(timed,action:.answer,targets:[],now:now)
+    precondition(course.lessons[0].timerOffer?.timerMinutes == 3 && course.lessons[0].entries.last?.text == timed.message)
+    course.lessons[0].thoughts = "unsent"
+    precondition((try? course.chooseUEC(physics,subjectFocus:"P")) == nil && course.lessons[0].thoughts == "unsent")
+    course.lessons[0].thoughts = ""
+    precondition((try? course.chooseUEC(physics,subjectFocus:"M")) == nil)
+    try course.chooseUEC(physics,now:now,subjectFocus:"P")
+    precondition(course.lessons[0].course?.uec?.selectedSubject == "P" && course.lessons[0].pages.count == 2)
+    precondition(!course.lessons[0].coachHistory.contains("How does x change?"))
+    var legacy = course.lessons[0]
+    legacy.course?.uec?.subjectFocus = nil
+    for i in legacy.entries.indices { legacy.entries[i].activity = nil }
+    precondition(legacy.course?.uec?.selectedSubject == "P" && !legacy.coachHistory.contains("How does x change?"))
+    precondition(legacy.coachHistory.contains(physics.task))
+    for n in 1...5 { precondition(StudyConfidence.score(String(n)) == n) }
+    precondition(StudyConfidence.calibration("2",success:false) == true && StudyConfidence.calibration("4",success:false) == false)
+    precondition(StudyConfidence.calibration("3",success:true) == nil && StudyConfidence.score("Unrated") == nil)
+    precondition(StudyConfidence.score("Low") == 1 && StudyConfidence.score("Confident") == 5)
+    print("PASS: subject focus, in-place follow-up, question steering, timer, confidence and voice continuity")
+}

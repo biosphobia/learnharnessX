@@ -1,5 +1,5 @@
-COACH   /   iPad preview 0.17
-December 17, 2026
+COACH   /   iPad preview 0.18
+December 18, 2026
 
 Coach can sketch a graph or diagram in a lesson. Try “Show the difference between a secant and a tangent on y = x². Ask me to predict what changes.” Tap a figure to enlarge it, then pinch or use the zoom controls. Replay reads the surrounding explanation. Figures travel with the notebook, even if plugins are excluded. They use local plotting, so very narrow features and holes can be missed. Verify exact values algebraically.
 
@@ -11,7 +11,7 @@ Coach can offer a timer inside a practice prompt when pacing is worth testing. S
 
 Adaptive reasoning is active automatically. Check Settings for the last requested level.
 
-For the UEC course, keep your completed assessment. Choose “Coach, choose next” in Study or on the Blackboard. Coach uses your evidence and remaining time to generate the next task. Use Check for your answer and review the feedback. Study → Syllabus shows gaps, delayed passes and your time budget. The calendar is an optional practice bank. New Coach tasks require an active connection.
+For the UEC course, keep your completed assessment. Pick Math, Physics, Informatics, Japanese or Mixed at the top of the Coach panel. Math is the starting focus after a new diagnosis. Check sends your work and Coach gives you the next step in the same reply. A question keeps your task open. To change direction within a subject, ask for a specific lesson such as “Teach me factoring before we return to this problem.” Study → Syllabus shows gaps, delayed passes and your time budget. New tasks require a connection.
 
 After the assessment, open Study → 口頭試問 for a Japanese whiteboard exam. Speak while writing. You can use the Japanese on-device microphone where available. Stop, review the words and tap Check. Coach holds feedback until both follow-ups are complete. See docs/coach-mobile.md for daily timing and retests.
 
@@ -23,13 +23,13 @@ Read one question at a time or expand the list. Your existing assessment still w
 Tap the photo icon to add up to eight pages. Add optional tags such as Q3 or diagram, move pages into reading order, and tap Done. Check, Ask or Hint sends your working to Coach. In a mock, the photos stay with the question until grading.
 Open the stopwatch and tap Start timer. Tap Mark after each question. Use the suggested question number or type a label. Pause for breaks and Finish to keep a dated record. The timer runs even when Coach is closed. Coach can see recent marks when you ask for help. This timer is separate from study totals and exam clocks.
 
-Full handoff in 0.17
+Full handoff in 0.18
 If an Android session moved on to a new question, look in History for unsent iPad pages from before the switch. Use Attach to current answer only when the pages belong there. Unsent Android practice drafts stay on the phone. Finish them before switching.
-The ↔ button opens Sync. Select Include plugins and prompts on export, then Add plugins on import if you trust the file. Android 0.9.11 supports the same tools.
+The ↔ button opens Sync. Select Include plugins and prompts on export, then Add plugins on import if you trust the file. Android 0.9.12 supports the same tools.
 Open Study → Switch devices. Export the notebook to a private folder and import it on the receiving device before making edits. On Android use the separate Coach Study app → Sync. This includes review schedules, time, papers, saved answers, photos, settings and iPad ink. One device at a time. Never post a notebook to GitHub. Refer to docs/coach-mobile.md for details. The older Markdown instructions further down apply only to the original LearnHarness app.
 
 If you already used an earlier version
-Keep the old project. First sync it to a private iCloud folder and confirm Coach-notebook.json is downloaded in Files. Keep a backup copy in another folder. Open this project separately. If your work is missing, choose the original sync folder in 0.17 and select Use shared copy after checking it is the correct one. Once you transfer Android sessions, use 0.17 on all iPads that share this notebook. Earlier builds can drop newer fields if they save the same notebook. Keep your backup.
+Keep the old project. First sync it to a private iCloud folder and confirm Coach-notebook.json is downloaded in Files. Keep a backup copy in another folder. Open this project separately. If your work is missing, choose the original sync folder in 0.18 and select Use shared copy after checking it is the correct one. Once you transfer Android sessions, use 0.18 on all iPads that share this notebook. Earlier builds can drop newer fields if they save the same notebook. Keep your backup.
 
 Do not remove the previous project until you confirm your data. The speech archive and plugin library are local to the app container. The speech archive stays local. Plugins can travel with an optional handoff.
 
@@ -43,7 +43,7 @@ Open the app
 5. Open the gear and choose Continue with ChatGPT. Sign in with your own account and allow plan usage. The app listens on the iPad loopback address during authorization and keeps tokens in Keychain. It needs internet for AI replies. No PC, external server setup or API key is required.
 6. Check the model list. GPT-6.3 Astra is requested by default. If unavailable, select an offered model that supports images. If registration or the local callback fails, retry in full-screen Run. If still blocked, the offline tools work but the AI features remain unavailable. No paid fallback is configured.
 
-Study and retention for general courses  /  0.17
+Study and retention for general courses  /  0.18
 1. Tap Study next to History. Enter a concrete target. Set weekday and weekend study time, optional exam date, desired score and review share. Use one lesson per course or exam. Time estimates assume the active course gets the remaining daily time. There is one review queue for all subjects.
 2. Add material if you have it. Select the role BEFORE choosing each file. Choose Syllabus or notes and Example paper for teaching. Choose Reserved exam for a paper you want to attempt later, and Mark scheme for its official key. Tap a file to inspect it. Swipe to remove it. Only upload material you are comfortable sharing with the model.
 3. Tap Diagnose and map my goal. Answer on the board and use Check. Look at Study → Skills, prerequisites and mistakes to inspect the route, evidence and past repairs. Adjust the goal and remap if necessary. The model proposes a plan. Missing skills can be added in later turns. Remapping preserves existing evidence.
@@ -72,7 +72,7 @@ On-demand plugins  /  0.4
 Your first lesson
 • Try “I can use the chain rule but I want to derive it from small changes.” Tap Begin. Explain what you think even if you expect the answer to be wrong.
 • Write with Pencil. Use two fingers to move or zoom, or turn off Pencil only for finger drawing. The keyboard tool edits the typed portion of the current page. The page count opens saved pages. The plus button adds a blank one. The expand icon hides Coach.
-• Check submits the current page and reasoning. Ask takes a detour. The ellipsis offers small hints, confidence and practice. History shows full replies. The upper-left button opens lessons, the plan, reasoning connections and review.
+• Check submits the current page and reasoning. Ask is for questions. You can rate your confidence from 1 (guessing) to 5 (certain) before checking. Tap the same number to clear your rating. History shows full replies. The upper-left button opens lessons, the plan, reasoning connections and review.
 • The page is finite, with room to scroll. For small handwriting start another page before the ink gets too dense. Each AI request includes a scaled snapshot of all ink on the current page, including off-screen work. The dotted or grid background is a screen guide and is not sent. Other pages' handwriting is not included.
 • Use Check for work you want counted. Automatic observations and spoken exchanges never advance the lesson or establish a new learning record. Coach proposes evidence from submissions. You can inspect these records, which can contain model errors. Practice reminders are based on elapsed days and recall reports. Android session transfer is separate from the original app’s internal graph.
 
@@ -113,6 +113,6 @@ Sync
 
 Verification
 A synthetic eight-page notebook passed a round trip through the Android web interface and portable Swift code, including page order, orientation, tags and image contents. The phone tests used a simulated Coach.
-The 0.17 tests cover Coach choices, delayed passes, timing, coverage estimates and notebook transfers. Apple OCR, native UI, on-device timing and live model behavior have not been tested here.
+The 0.18 tests cover Coach choices, delayed passes, timing, coverage estimates and notebook transfers. Apple OCR, native UI, on-device timing and live model behavior have not been tested here.
 Plugin approval, reuse, editing and rollback were tested using simulated model events. The included vector tool ran in Chromium with its sandbox wrapper. Live Astra builds and iPad WebKit execution remain unverified.
 Android session imports, reimports, privacy filters, compatibility with 0.1 and Android file validation were checked on synthetic data. Neither physical device nor live graph extraction was tested. Local speech storage, retrieval, lesson separation and deletion passed tests with synthetic text. The portable lesson engine and message streaming tests ran with Swift 6.0.3 on Linux. Session switching and file conflict handling ran with test substitutes for Apple services. Swift source and manifest syntax were parsed. This version has not been compiled against the Apple SDK or run on an iPad. Real Pencil input, login, model availability, mic permissions, speech, performance and iCloud still need device verification.

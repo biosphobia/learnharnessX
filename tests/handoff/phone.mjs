@@ -1,19 +1,34 @@
 import {changeTimer} from "../../src/core/android-study/stopwatch.ts";
-import {choose,recordUnits} from "../../src/core/android-study/adaptive.ts";
+import {recordUnits} from "../../src/core/android-study/adaptive.ts";
+import {applyReply,prepare,requestSchema} from "../../src/core/android-study/coach.ts";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { initial,move,left } from "../../src/core/android-study/engine.ts";
+import { assess,initial,move,left } from "../../src/core/android-study/engine.ts";
 import { saveStudy,readStudy } from "../../src/store/android-study.ts";
 import { transfer,receive } from "../../src/server/study-transfer.ts";
 const d=process.env.LH_DATA_DIR;
 const motion="速度を説明してください。\n```visual\ngraph 速度\nrange 0 4 0 10\naxes t (s) | v (m/s)\nplot 2*x\n```";
 const load=name=>JSON.parse(fs.readFileSync(d+"/"+name+".json","utf8"));
+const legacy=["Unrated","Low","Medium","High","Guessing","Unsure","Confident"];
+const scale=["1","2","3","4","5"];
+const ratings=db=>db.skills["skill:domain"].attempts.map(a=>a.confidence);
 if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
+ assert.deepEqual(ratings(next),[...legacy,...scale]);
+ assert.equal(next.courses[1].uec.subjectFocus,"auto");
+ assert.equal(next.courses[1].uec.directive,undefined);
+ assert.equal(next.courses[3].uec.subjectFocus,"P");
  assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
  assert.equal(next.courses[3].uec.directive.unit,"P2");
  assert.equal(next.courses[3].uec.directive.task,motion);
  assert.equal(next.courses[3].history.at(-1).text,motion);
+ const ask=requestSchema.parse({action:"Ask",answer:"Could you explain this slope?"});
+ const context=JSON.parse(prepare({...next,active:3},ask,1797371524250).text);
+ assert.equal(context.currentTask,motion);
+ assert.equal(context.planning.subjectFocus,"P");
+ assert.ok(context.planning.syllabus.length && context.planning.syllabus.every(unit=>unit.id.startsWith("P")));
+ assert.ok(next.courses[3].history.some(m=>m.text==="Earlier algebra prompt"));
+ assert.ok(!context.recent.some(m=>m.text==="Earlier algebra prompt"));
  assert.match(next.courses[1].history[0].text,/arrow 5 3 5 6/);
  const copied=transfer(next).book.lessons[3];
  assert.equal(copied.draftPhotos,undefined);
@@ -26,17 +41,38 @@ if(process.argv[2]==="again"){
  assert.equal(next.courses[1].timer.runs[0].elapsed,60000);
  assert.equal(next.courses[1].timer.runs[0].ended,1797285258250);
  assert.equal(next.courses[1].exams[0].items[1].photos[0].tag,"Q2 only");
- assert.equal(next.work.length,2);assert.equal(next.tools.length,2);
+ assert.equal(next.work.length,2+scale.length);assert.equal(next.tools.length,2);
+ assert.deepEqual(next.work.slice(1,-1).map(w=>w.seconds),scale.map(()=>12));
  assert.equal(next.courses[1].exams[0].items[1].seconds,55);
  assert.equal(receive(next,load("again")),next);
- console.log("Second Android import verified");
+ console.log("Second Android import verified, including subject focus and current and legacy confidence ratings");
 }else{
+ for(const invalid of ["Nope","I"]){
+  const bad=load("out");
+  bad.book.lessons[3].course.uec.subjectFocus=invalid;
+  assert.throws(()=>receive(initial(),bad));
+ }
  const a=receive(initial(),load("out"),true);assert.ok(saveStudy(a,true));
  const adaptive=a.courses[3];
+ assert.equal(a.courses[1].uec.subjectFocus,"auto");
+ assert.equal(adaptive.uec.subjectFocus,"M");
+ assert.deepEqual(ratings(a),legacy);
  assert.equal(adaptive.uec.directive.unit,"M3");
  assert.equal(adaptive.uec.coverage.M3.at,1797285123250);
+ for(const [i,confidence] of scale.entries()){
+  const at=1797285150000+i*15000;
+  const answer=requestSchema.parse({action:"Check my work",answer:"x cannot be zero",confidence});
+  assess(a,adaptive,[{name:"Domain",result:"independent",dimensions:["meaning"],evidence:answer.answer}],
+    at,answer.confidence,{start:at-12000,review:false,targets:[],help:false,method:"Check"});
+ }
  recordUnits(adaptive.uec,[{unit:"M3",result:"independent",evidence:"Changed graph, preserved hole"}],false,1797371523250);
- choose(adaptive,{timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:motion}},1797371523250);
+ const active=a.active;
+ a.active=3;
+ const request=requestSchema.parse({action:"Continue",subjectFocus:"P"});
+ const reply={timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:motion}};
+ applyReply(a,request,[],JSON.stringify(reply),1797371523000,1797371523250);
+ assert.equal(adaptive.uec.subjectFocus,"P");
+ a.active=active;
  const c=a.courses[a.active],exam=c.exams[0];
  assert.deepEqual(a.courses[2].uec.oral,{index:0,step:1});
  assert.equal(c.uec.index,14);c.uec.checked.push(14);assert.equal(c.deadline,"2027-02-14");assert.equal(c.files[0].images.length,2);
