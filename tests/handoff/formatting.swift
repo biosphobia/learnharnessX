@@ -8,12 +8,13 @@ import Foundation
         let question = String(source.split(separator:"\n")[0].split(separator:"|")[1])
         let legacy = question.replacingOccurrences(of:"\\n",with:" ")
         let spaced = question.replacingOccurrences(of:"\\n",with:"\n")
-        for text in [legacy,spaced] {
+        for text in [legacy,spaced,legacy+" 8) 自習室を使う生徒の例を説明しなさい。"] {
             let blocks = CoachBlock.parse("UEC · 2026-12-16 · Starting point\n\n" + text + "\n\nCheck when ready.")
             precondition(blocks.first?.style == .heading)
-            precondition(blocks.compactMap(\.number) == Array(1...8))
+            let count = text.contains("8) 自習室") ? 8 : 7
+            precondition(blocks.compactMap(\.number) == Array(1...count))
             precondition(blocks.first { $0.number == 4 }?.text.contains("x²") == true)
-            precondition(blocks.first { $0.number == 8 }?.text.contains("自習室") == true)
+            if count == 8 { precondition(blocks.first { $0.number == 8 }?.text.contains("自習室") == true) }
             precondition(blocks.last?.text == "Check when ready.")
         }
         let list = CoachBlock.parse("## Compare\n1. **First**\n2. *Second*\n- Boundary\n> Why?\n```swift\n  let v = 2*3*4\n```")

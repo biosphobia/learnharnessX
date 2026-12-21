@@ -1,10 +1,12 @@
 import {changeTimer} from "../../src/core/android-study/stopwatch.ts";
-import {recordUnits} from "../../src/core/android-study/adaptive.ts";
+import {pace,recordUnits} from "../../src/core/android-study/adaptive.ts";
+import {program} from "../../src/core/android-study/uec.ts";
 import {applyReply,prepare,requestSchema} from "../../src/core/android-study/coach.ts";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { assess,initial,move,left } from "../../src/core/android-study/engine.ts";
 import { saveStudy,readStudy } from "../../src/store/android-study.ts";
+import { practiceKey } from "../../src/store/practice-draft.ts";
 import { transfer,receive } from "../../src/server/study-transfer.ts";
 const d=process.env.LH_DATA_DIR;
 const motion="速度を説明してください。\n```visual\ngraph 速度\nrange 0 4 0 10\naxes t (s) | v (m/s)\nplot 2*x\n```";
@@ -12,8 +14,30 @@ const load=name=>JSON.parse(fs.readFileSync(d+"/"+name+".json","utf8"));
 const legacy=["Unrated","Low","Medium","High","Guessing","Unsure","Confident"];
 const scale=["1","2","3","4","5"];
 const ratings=db=>db.skills["skill:domain"].attempts.map(a=>a.confidence);
+const shorterDay={date:"2026-12-21",minutes:140};
+const dayOff={date:"2026-12-22",minutes:0};
+function checkPlan(db,spent=0){
+ const l=db.courses[3];
+ assert.equal(l.goal,program.goal);
+ assert.match(l.goal,/450\/500/);
+ assert.equal(l.target,90);
+ assert.equal(l.uec.planVersion,2);
+ assert.deepEqual(l.uec.todayBudget,shorterDay);
+ assert.deepEqual([l.weekday,l.weekend],[60,60]); // user's choice after migration
+ assert.deepEqual([db.courses[2].weekday,db.courses[2].weekend],[300,300]);
+ assert.equal(db.courses[1].goal,"Momentum");
+ // Both imports run in Los Angeles. The override follows the Japanese study day.
+ const sameDay=pace(db,Date.parse("2026-12-21T00:30:00+09:00"),l);
+ assert.equal(sameDay.minutesToday,140-spent);
+ assert.equal(sameDay.remainingMinutes,9000-spent);
+ const following=pace(db,Date.parse("2026-12-22T00:30:00+09:00"),l);
+ assert.equal(following.minutesToday,60);
+ assert.equal(following.remainingMinutes,9000-spent);
+}
 if(process.argv[2]==="again"){
  const next=receive(readStudy(),load("again"));
+ checkPlan(next,12);
+ assert.deepEqual(next.courses[2].uec.todayBudget,dayOff);
  assert.deepEqual(ratings(next),[...legacy,...scale]);
  assert.equal(next.courses[1].uec.subjectFocus,"auto");
  assert.equal(next.courses[1].uec.directive,undefined);
@@ -41,18 +65,60 @@ if(process.argv[2]==="again"){
  assert.equal(next.courses[1].timer.runs[0].elapsed,60000);
  assert.equal(next.courses[1].timer.runs[0].ended,1797285258250);
  assert.equal(next.courses[1].exams[0].items[1].photos[0].tag,"Q2 only");
- assert.equal(next.work.length,2+scale.length);assert.equal(next.tools.length,2);
- assert.deepEqual(next.work.slice(1,-1).map(w=>w.seconds),scale.map(()=>12));
+ assert.equal(next.work.length,3+scale.length);assert.equal(next.tools.length,2);
+ assert.deepEqual(next.work.map(w=>w.seconds),[421,...scale.map(()=>12),92,480]);
+ assert.equal(next.courses[3].timer.runs[0].elapsed,720000);
  assert.equal(next.courses[1].exams[0].items[1].seconds,55);
  assert.equal(receive(next,load("again")),next);
- console.log("Second Android import verified, including subject focus and current and legacy confidence ratings");
+ console.log("Second Android import verified the flexible plan, subject focus and current and legacy ratings");
 }else{
  for(const invalid of ["Nope","I"]){
   const bad=load("out");
   bad.book.lessons[3].course.uec.subjectFocus=invalid;
   assert.throws(()=>receive(initial(),bad));
  }
+ for(const budget of [{date:"2026-02-30",minutes:140},{...shorterDay,minutes:-1},{...shorterDay,minutes:721}]){
+  const bad=load("out");
+  bad.book.lessons[3].course.uec.todayBudget=budget;
+  assert.throws(()=>receive(initial(),bad));
+ }
+ // Older iPad transfers have no plan marker. Preserve the identity of the
+ // open question so the local answer and its page references are still usable.
+ const out=load("out"),prior=out.book.lessons[3];
+ const draftKey=practiceKey(receive(initial(),out).courses[3]);
+ prior.goal="UEC 私費外国人留学生選抜 · 390/500 · Math 150, Physics 75, Informatics 85, Japanese 80";
+ delete prior.course.uec.planVersion;
+ delete prior.course.uec.todayBudget;
+ Object.assign(prior.course.settings,{target:78,weekday:60,weekend:60});
+ const upgraded=receive(initial(),out);
+ const migrated=upgraded.courses[3];
+ assert.deepEqual([migrated.uec.planVersion,migrated.target,migrated.weekday,migrated.weekend],[2,90,300,300]);
+ assert.equal(migrated.goal,program.goal);
+ assert.equal(migrated.uec.todayBudget,undefined);
+ assert.equal(practiceKey(migrated),draftKey);
+ assert.deepEqual(migrated.uec.checked,[0]);
+ assert.equal(migrated.uec.coverage.M3.passes,1);
+ assert.equal(migrated.uec.directive.unit,"M3");
+ const exported=transfer(upgraded).book.lessons[3];
+ assert.equal(exported.thoughts,prior.thoughts);
+ assert.deepEqual(exported.draftPhotos,prior.draftPhotos);
+ assert.deepEqual(exported.pages,prior.pages);
+ prior.goal="My own target for entrance interviews";
+ Object.assign(prior.course.settings,{weekday:135,weekend:210});
+ const personal=receive(initial(),out).courses[3];
+ assert.equal(personal.goal,prior.goal);
+ assert.deepEqual([personal.weekday,personal.weekend],[135,210]);
+ // A retired automatic Japanese assignment remains readable and gradable.
+ prior.course.uec.subjectFocus="auto";
+ prior.course.uec.directive.unit="J2";
+ prior.course.uec.directive.task="理由を説明してください。";
+ prior.course.uec.coverage.J1={...prior.course.uec.coverage.M3,evidence:"Justified the inference."};
+ const manual=receive(initial(),out).courses[3].uec;
+ assert.deepEqual(manual.directive,prior.course.uec.directive);
+ assert.deepEqual(manual.coverage.J1,prior.course.uec.coverage.J1);
  const a=receive(initial(),load("out"),true);assert.ok(saveStudy(a,true));
+ checkPlan(a);
+ a.courses[2].uec.todayBudget=dayOff;
  const adaptive=a.courses[3];
  assert.equal(a.courses[1].uec.subjectFocus,"auto");
  assert.equal(adaptive.uec.subjectFocus,"M");

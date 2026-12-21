@@ -1,4 +1,4 @@
-"""Package the signed 0.9.11 shell with the Coach 0.9.12 study payload. Run from repo root, then zipalign and sign."""
+"""Package the 0.9.12 Study shell with the Coach 0.9.13 payload. Run from repo root, then zipalign and sign."""
 import argparse
 import hashlib
 import pathlib
@@ -6,9 +6,9 @@ import struct
 import zipfile
 import zlib
 
-SOURCE_SHA256 = "acebaea2c33fe62d1d97d9beae7e053cd7aa191cd896c17580a1ea6c1bb95ca6"
-OLD_VERSION, NEW_VERSION = "0.9.11", "0.9.12"
-OLD_CODE, NEW_CODE = 9011, 9012
+SOURCE_SHA256 = "5a7eee4ed40a538229bde9f2ee01a2aefec50884cbefcdad65b4b99fecf12a74"
+OLD_VERSION, NEW_VERSION = "0.9.12", "0.9.13"
+OLD_CODE, NEW_CODE = 9012, 9013
 
 
 def manifest(raw):

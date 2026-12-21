@@ -96,7 +96,11 @@ struct StudyDesk:View {
             Stepper("Weekday · \(s.course.settings.weekday) min",value:$s.course.settings.weekday,in:0...720,step:5)
             Stepper("Weekend · \(s.course.settings.weekend) min",value:$s.course.settings.weekend,in:0...720,step:5)
             Stepper("Review · \(s.course.settings.reviewPercent)%",value:$s.course.settings.reviewPercent,in:10...40,step:5)
-            Text("Set these per goal. Today’s recorded time and review queue cover all lessons. Deadline estimates assume the remaining study time goes to the current goal.").font(.footnote)
+            if s.course.uec != nil {
+                Text("Weekday and weekend values set your usual study day. Use the UEC section above to change only today.").font(.footnote)
+            } else {
+                Text("Set these per goal. Today’s recorded time and review queue cover all lessons. Deadline estimates assume the remaining study time goes to the current goal.").font(.footnote)
+            }
         }
     }
     var sources:some View {

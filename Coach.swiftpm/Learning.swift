@@ -229,22 +229,28 @@ struct DailyPlan {
         let data = book.learning ?? Learning()
         let course = book.lessons[book.active].course ?? Course()
         let settings = course.settings
-        let today = data.work.filter { Calendar.current.isDate($0.day,inSameDayAs:now) }
+        let id = book.lessons[book.active].id
+        let pace = course.uec.map { _ in UECPace(book,now:now) }
+        let today = data.work.filter { block in
+            if pace != nil { return block.lesson == id && UECPace.jst.isDate(block.day,inSameDayAs:now) }
+            return Calendar.current.isDate(block.day,inSameDayAs:now)
+        }
         let seconds = today.reduce(0){$0 + $1.seconds}
         let reviewed = today.filter{$0.review}.reduce(0){$0 + max(60,$1.seconds)}
-        let daily = settings.available(now)
-        spent = seconds/60
-        minutes = max(0,daily-seconds/60)
+        let daily = pace?.allowance ?? settings.available(now)
+        spent = pace?.spent ?? (seconds/60)
+        minutes = pace?.minutes ?? max(0,daily-seconds/60)
         let cap = daily * min(40,max(10,settings.reviewPercent))/100
         let reserve = max(0,min(minutes,cap-(reviewed+59)/60))
         let route = Set(course.route)
-        let deadline = settings.days(now)
+        let deadline = pace?.days ?? settings.days(now)
         days = deadline
         var links:[String:Int] = [:]
         for c in data.skills.values { for key in c.needs { links[key,default:0] += 1 } }
         var scores:[(Concept,Double)] = []
         for c in data.skills.values {
             guard !OralRound.skillKeys.contains(c.id), let date = c.due else { continue }
+            if let u = course.uec, !u.relevant(c,lesson:id) { continue }
             let near = route.contains(c.id) && (deadline.map { (1...3).contains($0) } ?? false)
             let last = c.history.last
             let finalCheck = near && date > now && (last.map { now.timeIntervalSince($0.date) > 2*86400 } ?? false)
@@ -287,9 +293,10 @@ struct DailyPlan {
             return priority * weak / sqrt(Double(max(5,c.minutes)))
         }
         next = open.sorted { value($0) > value($1) }
-        remaining = topics.reduce(0){$0+$1.remaining}
-        available = settings.capacity(now).map { max(0,$0-seconds/60)*(100-settings.reviewPercent)/100 }
-        if let days = deadline, days <= 0 { status = "Target date reached" }
+        remaining = pace?.remaining ?? topics.reduce(0){$0+$1.remaining}
+        available = pace?.capacity ?? settings.capacity(now).map { max(0,$0-seconds/60)*(100-settings.reviewPercent)/100 }
+        if let pace { status = pace.forecast }
+        else if let days = deadline, days <= 0 { status = "Target date reached" }
         else if topics.isEmpty { status = "Map the goal to estimate workload" }
         else if let available, available < remaining { status = "At risk · about \(remaining-available) more minutes needed" }
         else if let available { status = "Estimated buffer · \(available-remaining) min" }
@@ -344,7 +351,7 @@ extension Notebook {
         var recorded = Set<String>()
         if action == .answer {
             if var u = course.uec {
-                let observed = (reply.unitChecks ?? []).filter { u.checkingReference || u.eligible($0.unit) }
+                let observed = (reply.unitChecks ?? []).filter { u.canAssess($0.unit) }
                 if u.directive == nil && !u.checked.contains(u.index) { u.checked.append(u.index) }
                 recorded = u.record(observed,assisted:assist,now:submitted)
                 course.uec = u

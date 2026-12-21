@@ -124,12 +124,13 @@ footer{padding-top:13px;border-top:1px solid var(--line)}
 </div>
 <div>
 <aside id="routine">
-<h2>Today’s plan</h2>
+<h2>Study budget · 150 hours</h2>
+<p class="muted">Aim for 450/500. Spread the hours across any number of sessions before 25 February. References are optional.</p>
 <div id="title"></div>
-<label>Study time<select id="minutes"><option value="60">60 minutes</option><option value="90">90 minutes</option><option value="120">120 minutes</option></select></label>
+<label>Study time<select id="minutes"><option value="60">60 minutes</option><option value="90">90 minutes</option><option value="120">120 minutes</option><option value="180">180 minutes</option><option value="240">240 minutes</option><option value="300" selected>300 minutes</option></select></label>
 <p id="budget"></p><p class="muted" id="pace"></p>
 <details id="lessonWrap"><summary>Written task</summary><p id="lesson"></p><details id="solutionWrap"><summary>Check written task</summary><p id="solution"></p></details></details>
-<details><summary>Companion task</summary><p id="partner"></p></details>
+<details id="partnerWrap"><summary id="partnerTitle">Companion task</summary><p id="partner"></p></details>
 <details><summary>When you get stuck</summary><p>Circle the first step you cannot justify. Work through one simpler case. Close the notes and reconstruct the missing step aloud. Use your next recall block for a changed problem.</p></details>
 </aside>
 <aside>
@@ -142,7 +143,7 @@ footer{padding-top:13px;border-top:1px solid var(--line)}
 </div>
 <footer><span id="privacy"></span> This offline practice file does not sync with the app. Questions and ratings are for training. Use Coach for personalized diagnosis and follow-ups.</footer>
 </div>
-<noscript><p>Open the follow-ups in order. Record weak steps on paper and try a changed problem tomorrow. Allow 8 of your 60 minutes for this practice. Give timed papers priority.</p>__PLAIN__</noscript>
+<noscript><p>Open the follow-ups in order. Record weak steps on paper and try a changed problem after a day. Include this practice within your subject time. Give timed papers priority.</p>__PLAIN__</noscript>
 <script>
 "use strict";
 const rows=__DATA__;
@@ -188,7 +189,7 @@ const ratings=axes.map(axis=>{
 $("save").onclick=()=>{
  const scores=ratings.map(s=>Number(s.value)), min=Math.min(...scores.slice(0,4)), prior=attempts[current.day];
  const now=Date.now(), day=86400000, age=prior?(now-prior.at)/day:0;
- const span=min===0?1/48:min===1?1/6:prior?.clean&&age>=0.8?Math.min(180,Math.max(1,Math.min(age,prior.span))*2.6):1;
+ const span=min===0?1/48:min===1?1/6:prior?.clean&&age>=1?Math.min(180,Math.max(1,Math.min(age,prior.span))*2.6):1;
  const focus=min===2?(scores[4]===2?"Recall":axes[4]):axes[scores.indexOf(min)];
  const due=now+span*day;
  attempts[current.day]={due,at:now,focus,span,scores,clean:min===2};
@@ -196,13 +197,14 @@ $("save").onclick=()=>{
  $("saved").textContent="Revisit "+when(due)+" · "+focus+". "+(min===2?"Try a different example without notes.":"Rebuild the weakest step before moving on.");
 };
 function budget(){
- const m=$("minutes").value, [a,b,c,d]=({60:[10,27,15,8],90:[10,42,23,15],120:[15,55,30,20]})[m];
+ const m=Number($("minutes").value), math=m*3/5, physics=m/3;
  $("budget").replaceChildren();
- for(const [name,n] of [["Recall",a],["Math",b],["Companion",c],["Oral",d]]){
+ for(const [name,n] of [["Math",math],["Physics",physics],["Informatics",m-math-physics]]){
   const line=document.createElement("div"),v=document.createElement("strong");line.className="split";line.textContent=name;v.textContent=n+" min";line.append(v);$("budget").append(line)
  }
- const special=[56,57,60,66,67,68].includes(current.day);
- $("pace").textContent=current.day===1?"First, take the in-app diagnostic. Use the last 8 minutes of gap repair for the board.":special?"Timed paper today. It replaces these blocks. Save the oral drill for a later recall block if needed.":current.day===71?"Light recall only. Stop early and rest.":m==="60"?"4 min to solve, 2 for both follow-ups, 2 to check. Use a due retest first.":"Spend the extra oral minutes on a changed example and a clearer second explanation.";
+ const special=[56,57,66,67].includes(current.day);
+ const oral=m>=120?20:m>=90?15:8;
+ $("pace").textContent=current.day===71?"Light recall only. Stop early and rest.":special?"A timed rehearsal replaces regular work. Keep 120 uninterrupted minutes for a full attempt.":`Include recall and up to ${oral} minutes of oral work within the subject blocks. Short sessions can focus on just one subject. Use a due retest or defend a fresh problem.`;
 }
 $("minutes").onchange=budget;
 function show(){
@@ -229,10 +231,15 @@ function load(r,retry=false){
  pause();elapsed=0;time();current=r;page=0;retest=retry;
  $("day").value=r.day;
  $("scheduled").textContent=attempts[r.day]?"Last self-check · "+attempts[r.day].scores.join(" / ")+" · "+attempts[r.day].focus+" · revisit "+when(attempts[r.day].due):"";
- $("title").textContent=r.title;
- $("lessonWrap").open=false;$("solutionWrap").open=false;
- $("lesson").textContent=r.lesson;$("solution").textContent=r.solution;
- $("partner").textContent=r.partner;
+ const restricted=[66,67].includes(r.day)&&stamp()<r.date;
+ const language=r.title.startsWith("日本語");
+ $("title").textContent=language?"Optional Japanese self-study":r.title;
+ $("lessonWrap").open=false;$("solutionWrap").open=false;$("partnerWrap").open=false;
+ $("lesson").textContent=restricted?"Sealed until "+r.date+" in Japan.":r.lesson;
+ $("solutionWrap").hidden=restricted;$("solution").textContent=restricted?"":r.solution;
+ $("partnerWrap").hidden=restricted;
+ $("partnerTitle").textContent=language||r.partner.startsWith("日本語")?"Optional Japanese self-study":"Companion task";
+ $("partner").textContent=restricted?"":r.partner;
  $("prev").disabled=r===range[0];$("next").disabled=r===range[range.length-1];
  ratings.forEach(s=>s.value="");$("save").disabled=true;$("saved").textContent="";$("recall").open=false;
  budget();show()

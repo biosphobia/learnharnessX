@@ -2,10 +2,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forecast, left, level, plan, type Ledger } from "../src/core/android-study/engine.ts";
 import { SwitchDevices, ToolView } from "./study-mobile";
-import {UECCard} from "./uec-plan";
+import {UECBudget, UECCard} from "./uec-plan";
+import {effectiveSubject, focusedSkill} from "../src/core/android-study/adaptive";
 import { ChatGPTConnection } from "./settings/chatgpt-connection";
 import { useSettingsDialog } from "./settings/settings-dialog";
-import {CoachPanel} from "./study-coach-panel";
+import {CoachPanel, diagnosticBlanks} from "./study-coach-panel";
 import {PhotoStrip, WorkPhotos} from "./work-photos";
 import type {TaggedPhoto} from "../src/core/android-study/photos";
 import {StudyStopwatch} from "./study-stopwatch";
@@ -163,7 +164,7 @@ export default function AndroidStudy() {
     // A tag can be edited while an earlier autosave is in flight.
     setExamPhotos(current=>!form&&body?.op==="move"&&!exam?.end&&exam?.index===e?.index&&current!==body.photos?current:undefined);
    }
-   if (result.imported || !body || (!form && !["move","timer"].includes(String(body.op))) || exam?.index !== e?.index || exam?.end)
+   if (result.imported || !body || (!form && !["move","timer","uecBudget"].includes(String(body.op))) || exam?.index !== e?.index || exam?.end)
 				edit(exam?.items[exam.index]?.answer ?? "");
 			if (body && !form && ["new","select","turn","uec","oral","oralStop"].includes(String(body.op))) {
                 clear(active);
@@ -204,6 +205,7 @@ export default function AndroidStudy() {
 	useEffect(() => {
 		const refresh = () => {
 			if (document.visibilityState !== "visible") return;
+			tick(Date.now());
 			fetch("/api/android-study?models=1", { cache: "no-store" })
 				.then((r) => (r.ok ? r.json() : undefined))
 				.then((data) => {
@@ -225,10 +227,10 @@ export default function AndroidStudy() {
 		return send({ op: "move", index, answer: draft, photos:examPhotos, submit });
 	}
 	useEffect(() => {
-		if (!running && !oral) return;
-		const id = setInterval(() => tick(Date.now()), 500);
+		if (!running && !oral && !c?.uec) return;
+		const id = setInterval(() => tick(Date.now()), running || oral ? 500 : 30000);
 		return () => clearInterval(id);
-	}, [running,oral]);
+	}, [running,oral,c?.uec]);
 	// At expiry the server refuses further edits. Submit explicitly so that
 	// merely opening a device left behind never creates a conflicting revision.
 	useEffect(() => {
@@ -301,6 +303,8 @@ export default function AndroidStudy() {
  const written=tab==="Today" && !oral && !!c.uec;
  const diagnosed=!!c.uec?.checked.includes(0);
  const focused=written && diagnosed && !pending;
+ const focus=c.uec && effectiveSubject(c.uec);
+ const plannedRecall=focus ? p.picks.filter(id=>focusedSkill(db,c,focus,id)) : p.picks;
  const routeCard=!pending && (tab==="Map" || (tab==="Plan" && (!c.uec || oral)) || (tab==="Today" && oral)) &&
   <UECCard key={c.id} db={db} now={now} blocked={hasDraft||busy} send={send}/>;
  const timer=<StudyStopwatch question={running?e.index+1:undefined} key={"timer-"+c.id} timer={c.timer} busy={busy||processing} send={send}/>;
@@ -356,7 +360,7 @@ export default function AndroidStudy() {
                                 <select aria-label="Course" value={db.active} disabled={hasDraft||!!oral}
                                   onChange={ev=>send({op:"select",index:+ev.target.value},"Today")}>
                                     {db.courses.map((s,i)=>(
-                                        <option value={i} key={s.id}>{s.uec?"UEC 2027 · "+s.target+"% target":s.goal||"New subject"}</option>
+                                        <option value={i} key={s.id}>{s.uec?"UEC 2027 · "+s.target*5+"/500 target":s.goal||"New subject"}</option>
                                     ))}
                                 </select>
                                 <ChevronDown size={18} aria-hidden/>
@@ -384,6 +388,7 @@ export default function AndroidStudy() {
 						</div>
 						{hasDraft && <div className="switch-hint">Send or clear your draft to switch subjects.</div>}
 					</>}
+					{written && !pending && <UECBudget key={c.id} db={db} now={now} send={send}/>}
 					{(tab==="Progress" || tab==="Map") && <div className="progress-tabs" role="group" aria-label="Progress views">
 						<button aria-pressed={tab==="Progress"} onClick={()=>go("Progress")}>Activity</button>
 						<button aria-pressed={tab==="Map"} onClick={()=>go("Map")}>Learning map</button>
@@ -476,7 +481,7 @@ export default function AndroidStudy() {
                                             <ConfidenceScale value={confidence} rate={rate}/>
                                             <div className="line submit-row">
                                                 {oral?<button className="go" disabled={!answer.trim()&&!photo} onClick={()=>turn("Check my work")}>{oral.step===2?"Finish and grade":"Submit explanation"}</button>:button("Check my work",true)}
-                                                {c.uec&&!c.uec.checked.includes(0)&&!answer&&!photo&&<button onClick={()=>type("1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?  8 ?")}>Fill in gaps</button>}
+                                                {c.uec&&!c.uec.checked.includes(0)&&!answer&&!photo&&<button onClick={()=>type(diagnosticBlanks)}>Fill in gaps</button>}
                                                 {!c.quiet && button("Ask",false,"Ask Coach")}
                                             </div>
                                             {(status||hasDraft)&&<div className="draft-row">
@@ -534,8 +539,8 @@ export default function AndroidStudy() {
 								</p>
 								{button("Map prerequisites")}
 							</section>}
-							<h2>Planned recall</h2>{!p.picks.length&&<p className="subtle">No recall scheduled right now.</p>}
-							{p.picks.map(topic)}
+							<h2>Planned recall</h2>{!plannedRecall.length&&<p className="subtle">No recall scheduled right now.</p>}
+							{plannedRecall.map(topic)}
 							<h2>{c.uec?"All UEC skills":"Current subject"}</h2>{!c.route.length&&<p className="subtle">Complete a check with Coach to start your skill map.</p>}
 							{c.route.map(topic)}
 						</>
@@ -637,6 +642,7 @@ export default function AndroidStudy() {
 								<a href="/?sessions=1">All LearnHarness sessions</a>
 							</section>
 							<h1>Study plan</h1>
+							{c.uec&&<p className="subtle">Set your usual study minutes here. For a shorter or longer day, adjust the time at the top of Today. Days off use none of the 150 hours.</p>}
 							<form
 								key={c.id + ":" + db.revision}
 								onSubmit={(ev) => {

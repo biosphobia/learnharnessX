@@ -29,11 +29,11 @@ test("Automatic focus can jump to calculus, diagnose a prerequisite and switch s
  assert.match(input.system,/Active mode: CHOOSE/);
  assert.doesNotMatch(input.system,/Next milestones/);
  const snapshot=JSON.parse(input.text).planning;
- assert.equal(snapshot.syllabus.length,79);
+ assert.equal(snapshot.syllabus.length,74);
  assert.equal(snapshot.progress.M3.result,"assisted");
  assert.equal(JSON.parse(input.text).course.days,71);
  assert(!input.text.includes(program.rows[65]!.question));
- for(const unit of ["M16","M3","P2","I5","J3"]){
+ for(const unit of ["M16","M3","P2","I5"]){
   const directive={...response.directive,unit,task:"Fresh task "+unit};
   applyReply(db,advance,[],JSON.stringify({directive,unitChecks:[evidence]}),now,now);
   assert.equal(c.history.at(-1)?.text,directive.task);
@@ -77,19 +77,19 @@ test("Only checked work counts. Help caps credit, passes require delay, and a la
  assert.equal(u.coverage?.M111,undefined);
  assert.equal(c.quiet,false);
 });
-test("Tokyo clock reserves six papers and taper, counts work, adjusts forecast, protects sealed math and science",()=>{
+test("Tokyo clock reserves four papers and taper, counts work, adjusts forecast, protects sealed math and science",()=>{
  const {db,c,u}=fixture();
  delete u.coverage;
  const p=pace(db,now);
- assert.equal(p.capacity,2688);
- assert.equal(p.remaining,2950);
- assert.equal(p.extra,6);
+ assert.equal(p.capacity,5964);
+ assert.equal(p.remaining,2775);
+ assert.equal(p.extra,0);
  assert.equal(p.days,71);
  assert.deepEqual(p.neglected,[]);
  recordUnits(u,[evidence],false,now+4*DAY);
- assert.deepEqual(pace(db,now+4*DAY).neglected,["Physics","Informatics","Japanese"]);
+ assert.deepEqual(pace(db,now+4*DAY).neglected,["Physics","Informatics"]);
  db.work.push({at:now,seconds:1800,review:false});
- assert.equal(pace(db,now).capacity,2667);
+ assert.equal(pace(db,now).capacity,5964);
  c.weekday=90;c.weekend=120;
  assert.equal(pace(db,now).extra,0);
  const release=Date.parse("2027-02-19T00:00:00+09:00");

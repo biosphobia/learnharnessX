@@ -65,7 +65,7 @@ export function StudyStopwatch({timer,send,busy,question}:{question?:number;time
   <details key={active?"history":"start"}>
    <summary>{!active&&<Timer size={17} aria-hidden/>}{active?"Marks & history":"Study timer"} <span>{runs.length?time(total)+" total":"Optional"}</span></summary>
    {!active&&button("Start timer","start",true)}
-   <p>Mark each finished question. Coach can see your last three sessions and recent marks. Pauses don’t count. This timer is separate from recorded study time and mock limits.</p>
+   <p>Mark each finished question. Coach can see your last three sessions and recent marks. Pauses don’t count. The timer leaves mock limits unchanged.</p>
    {runs.slice().reverse().map(r=><div className="log" key={r.id}>
     <p><small>{new Date(r.started).toLocaleString()} · {time(duration(r,now))}{r.targetMinutes?" · "+r.targetMinutes+" min target":""}</small></p>
     {r.marks.length>0&&<div className="splits">

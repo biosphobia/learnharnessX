@@ -185,6 +185,7 @@ export function StudyProgress({ db, now }: { db: Ledger; now: number }) {
 		{old > 0 && <p className="progress-sub">Earlier notebook · {undated.coachSide} Coach entries (including prompts), {undated.learnerSide} learner entries and {undated.photos} photos lack dates. These stay separate from dated totals.</p>}
 		<details><summary>How the numbers work</summary>
 			<p>Study time uses recorded exercise durations, including time away during an open exercise. Checking several skills in one answer counts its time once. Stopwatch time stays separate, on the date the timer started.</p>
+			{db.courses.some(c=>c.uec)&&<p>The UEC time plan uses the larger of checked work time or stopwatch time for each day in Japan. See Learning map for the 150-hour total.</p>}
 			<p>An active day includes recorded work, a check, a submitted message, a finished mock or stopwatch activity. Streaks use all available local dates for the selected courses. Yesterday’s streak continues through today.</p>
 			<p>Coach replies exclude fixed prompts and system notices. Mastery uses shared evidence through the end of each period for the concepts checked in it.</p>
 		</details>

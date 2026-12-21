@@ -51,26 +51,59 @@ struct UnitRecord:Codable {
         (result == "independent" ? passes > 0 : passes == 0) &&
         evidence.utf16.count <= 300 && !evidence.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
+    var recallAt:Double {
+        let hours:Double
+        if result == "miss" { hours = 0.5 }
+        else if result == "assisted" { hours = 4 }
+        else { hours = passes < 2 ? 24 : passes == 2 ? 72 : passes == 3 ? 168 : 336 }
+        return at + hours * 3_600_000
+    }
+    func recallDue(at now:Date) -> Bool {
+        now.timeIntervalSince1970 * 1000 >= recallAt
+    }
     var label:String {
         if result == "independent" { return passes > 1 ? "Repeated independently" : "First independent pass" }
         return result == "assisted" ? "With help" : "Gap"
     }
 }
+struct UECTodayBudget: Codable, Equatable {
+    let date:String // Civil date in Japan, never a UTC timestamp.
+    let minutes:Int
+}
+
 struct UECProgress: Codable {
+    var planVersion:Int? = 2
+    var todayBudget:UECTodayBudget?
     var index = 0
     var checked:[Int] = []
     var seen:[Int] = []
     var oral:OralRound?
     var directive:CoachDirective?
     var subjectFocus:String?
-    var selectedSubject:String { subjectFocus ?? directive.map { String($0.unit.prefix(1)) } ?? "M" }
+    var selectedSubject:String {
+        if let subjectFocus { return subjectFocus }
+        // An old unspecialised Japanese task is still open for feedback.
+        // A new Japanese lesson needs a deliberate choice in the menu.
+        if directive?.unit.hasPrefix("J") == true { return "auto" }
+        return directive.map { String($0.unit.prefix(1)) } ?? "M"
+    }
     var subjectName:String { UECPace.subjectName(selectedSubject) ?? "Math" }
     // The first assessment and manually opened references may span several subjects.
     var checkingReference:Bool { directive == nil && (diagnostic || index != 0) }
 
     func eligible(_ unit:String, subject:String? = nil) -> Bool {
         let selected = subject ?? selectedSubject
-        return selected == "auto" || unit.hasPrefix(selected)
+        return selected == "auto" ? !unit.hasPrefix("J") : unit.hasPrefix(selected)
+    }
+
+    // Keep grading the current page on upgrade even when it came from a
+    // Japanese lesson previously suggested in Mixed. Scheduling uses eligible.
+    func canAssess(_ unit:String) -> Bool {
+        if unit.hasPrefix("J") {
+            return selectedSubject == "J" || directive?.unit.hasPrefix("J") == true ||
+                (checkingReference && !diagnostic && [59,67].contains(index))
+        }
+        return checkingReference || eligible(unit)
     }
 
     func followUp(_ reply:Reply, action:Action) -> CoachDirective? {
@@ -82,27 +115,37 @@ struct UECProgress: Codable {
     var row:UECLesson { UECPlan.data.rows[index] }
     var reference:Int { directive?.topic?.row ?? index }
     var diagnostic:Bool { !checked.contains(0) }
+    func partner(for reference:UECLesson) -> String? {
+        if selectedSubject != "J" && reference.partner.hasPrefix("日本語 ·") { return nil }
+        return reference.partner
+    }
     var challenge:String {
         if let d = directive { return d.task + "\n\n" + d.reason + " · \(d.minutes) min" }
-        return "UEC · "+row.date+" · "+row.title+"\n\n"+row.question+"\n\n"+row.partner
+        let notes = partner(for:row).map { "\n\n"+$0 } ?? ""
+        return "UEC · "+row.date+" · "+row.title+"\n\n"+row.question+notes
     }
     private static let unitBySkill = Dictionary(
         UECPlan.data.syllabus.map { (Concept.key($0.title), $0.id) }, uniquingKeysWith:{ first, _ in first }
     )
     func relevant(_ skill:Concept, lesson:UUID, subject:String? = nil) -> Bool {
         let key = subject ?? selectedSubject
-        if key == "auto" || (subject == nil && checkingReference) { return true }
         if let unit = Self.unitBySkill[skill.id] {
+            if subject == nil && checkingReference { return canAssess(unit) }
             return eligible(unit,subject:key)
         }
         guard let latest = skill.history.last, latest.lesson == lesson else { return false }
+        if latest.method.hasPrefix("Coach · J") { return key == "J" }
+        if key == "auto" || (subject == nil && checkingReference) {
+            let names = ["小論文","読解","日本語","Japanese language","Japanese composition","Japanese reading"]
+            return !names.contains(where:{skill.name.localizedCaseInsensitiveContains($0)})
+        }
         return latest.method.hasPrefix("Coach · "+key)
     }
 
     func scope(_ requested:String? = nil) -> String {
         let key = requested ?? selectedSubject
         guard key != "auto" else {
-            return "Automatic focus. Choose from all subjects for new tasks. Always return from a related question to the current step."
+            return "Mixed practice. Choose only Math, Physics or Informatics for new tasks. Japanese as a language subject is self-study. Always return from a related question to the current step."
         }
         let name = UECPace.subjectName(key) ?? "Math"
         return "Subject focus: \(name). Use only \(name) units (IDs starting with \(key)) for new tasks. Only the subject picker can change this. A related example or question is a brief detour. Return to the same task afterward. Do not switch subjects for review, urgency, old plans or prior messages. Follow the learner’s pace and requested angle."
@@ -112,7 +155,7 @@ struct UECProgress: Codable {
         let specific:String
         switch key {
         case "P": specific = "Cover 物理基礎 and 物理. From a physical prediction, build a diagram, equation, units check and limiting case. Teach supporting math inside the problem."
-        case "I": specific = "Cover 情報Ⅰ, including algorithm traces, boundary cases, data interpretation and unfamiliar variants."
+        case "I": specific = "The learner programs already. Test transfer before teaching syntax. Cover all of 情報Ⅰ with short checks of novel traces, boundaries, data interpretation, and gaps beyond programming."
         case "J": specific = "Train Japanese reading and 小論文. Require textual evidence before opinion. Check thesis, evidence, counterarguments, structure, register and particles. Request one targeted rewrite before a model answer."
         default: specific = "Cover 数学Ⅰ・Ⅱ・Ⅲ・A, B 数列 only, C ベクトル and 平面上の曲線と複素数平面 only. Build from secants to limits and calculus as needed. Include proof, graphs and unfamiliar combinations. Exclude B statistical inference."
         }
@@ -133,18 +176,18 @@ struct UECProgress: Codable {
     func switchInstructions(_ key:String) -> String {
         if key == "auto" {
             let plan = UECPlan.data
-            return [plan.coach,plan.budget,plan.adaptive,scope(key)].joined(separator:"\n")
+            return [plan.coach,plan.budget,plan.intensive,plan.adaptive,scope(key)].joined(separator:"\n")
         }
-        return [subjectNotes(key),scope(key),Self.decisions,
+        return [UECPlan.data.intensive,subjectNotes(key),scope(key),Self.decisions,
                 "Choose one step based on the learner's progress in this subject. Do not grade or restart the assessment. Return only a JSON object containing",proposal(key)].joined(separator:"\n")
     }
 
     func instructions(_ action:Action, allowTimer:Bool = false) -> String {
-        if action.passive { return "\n" + scope() }
         let plan = UECPlan.data
-        var parts = [diagnostic || selectedSubject == "auto" ? plan.coach + "\n" + plan.budget : subjectNotes(selectedSubject),scope()]
+        if action.passive { return "\n" + scope() }
+        var parts = [plan.intensive,diagnostic || selectedSubject == "auto" ? plan.coach + "\n" + plan.budget : subjectNotes(selectedSubject),scope()]
         if diagnostic {
-            parts.append("Check all eight initial probes across subjects. Respect intentionally deferred work. Begin the follow-up in Math.")
+            parts.append("Check only submitted work from the seven initial probes. Ignore the optional Japanese item in an older assessment unless explicitly requested. Begin the follow-up in Math.")
         } else if checkingReference {
             parts.append("Check the chosen reference as written even if it spans subjects. Return to the selected subject for the follow-up.")
         } else {
@@ -164,9 +207,18 @@ struct UECProgress: Codable {
         return "\n"+parts.joined(separator:"\n")
     }
     init() {}
-    enum CodingKeys: CodingKey { case index, checked, seen, oral, directive, coverage, subjectFocus }
+    enum CodingKeys: CodingKey { case index, checked, seen, oral, directive, coverage, subjectFocus, planVersion, todayBudget }
     init(from decoder:Decoder) throws {
         let c = try decoder.container(keyedBy:CodingKeys.self)
+        planVersion = try c.decodeIfPresent(Int.self,forKey:.planVersion)
+        todayBudget = try c.decodeIfPresent(UECTodayBudget.self,forKey:.todayBudget)
+        if let planVersion, !(1...2).contains(planVersion) { throw Failure("Unsupported UEC plan.") }
+        if let budget = todayBudget {
+            let formatter = StudyTransfer.calendarDate
+            formatter.timeZone = UECPace.jst.timeZone
+            guard (0...720).contains(budget.minutes), let date = formatter.date(from:budget.date),
+                  formatter.string(from:date) == budget.date else { throw Failure("Invalid UEC daily budget.") }
+        }
         index = try c.decode(Int.self,forKey:.index)
         checked = try c.decode([Int].self,forKey:.checked)
         seen = try c.decode([Int].self,forKey:.seen)
@@ -184,7 +236,7 @@ struct UECProgress: Codable {
               (checked + seen).allSatisfy({valid.contains($0)}) else { throw Failure("Invalid UEC progress.") }
         let ids = Set(UECPlan.data.syllabus.map{$0.id})
         guard UECPace.subjectName(selectedSubject) != nil,
-              directive.map({!diagnostic && $0.valid && eligible($0.unit)}) ?? true,
+              directive.map({!diagnostic && $0.valid && (selectedSubject == "auto" || eligible($0.unit))}) ?? true,
               coverage.allSatisfy({ids.contains($0.key) && $0.value.valid}) else { throw Failure("Invalid Coach lesson or syllabus evidence.") }
     }
     @discardableResult mutating func record(_ checks:[UnitCheck], assisted:Bool, now:Date) -> Set<String> {
@@ -214,7 +266,14 @@ struct UECProgress: Codable {
 
 // This is a workload estimate, never a ranking of lessons. Coach receives the whole graph.
 struct UECPace {
-    static let timed = [55,56,59,65,66,67]
+    static let timed = [55,56,65,66]
+    static let baselineMinutes = 150 * 60
+    static let guided = UECPlan.data.syllabus.filter { !$0.id.hasPrefix("J") }
+    static func duration(_ minutes:Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        let rest = minutes % 60
+        return "\(minutes/60)h" + (rest > 0 ? " \(rest)m" : "")
+    }
     static let subjects = [("M","Math"),("P","Physics"),("I","Informatics"),("J","Japanese")]
     static func subjectName(_ key:String) -> String? {
         key == "auto" ? "Mixed" : subjects.first { $0.0 == key }?.1
@@ -235,11 +294,46 @@ struct UECPace {
     static func sealed(_ index:Int,now:Date = Date()) -> Bool {
         (index == 65 || index == 66) && dateString(now) < UECPlan.data.rows[index].date
     }
+    // Keep old notebook totals untouched. Work intervals can overlap the
+    // stopwatch. Use the larger observation per Tokyo day, never their sum.
+    private static func minutesTracked(_ book:Notebook,now:Date) -> (logged:Int,today:Int,count:Int) {
+        let lesson = book.lessons[book.active]
+        let calendar = Self.jst
+        let begin = calendar.date(from:DateComponents(year:2026,month:12,day:21))!
+        let exam = calendar.date(from:DateComponents(year:2027,month:2,day:25))!
+        let end = min(exam,now)
+        var assessed = [Date:Double]()
+        var timed = [Date:Double]()
+        for block in book.learning?.work ?? [] where block.lesson == lesson.id &&
+            block.day >= begin && block.day <= end && block.day < exam {
+            let day = calendar.startOfDay(for:block.day)
+            assessed[day,default:0] += Double(max(0,block.seconds))
+        }
+        for run in lesson.course?.timer?.runs ?? [] where run.startDate >= begin &&
+            run.startDate <= end && run.startDate < exam {
+            let day = calendar.startOfDay(for:run.startDate)
+            timed[day,default:0] += run.duration(end)/1000
+        }
+        for (day,time) in timed { assessed[day] = max(assessed[day] ?? 0,time) }
+        let total = assessed.values.reduce(0.0) { $0 + min(86_400,$1) }
+        let current = assessed[calendar.startOfDay(for:now)] ?? 0
+        return (Int(total/60),Int(min(current,86_400)/60),assessed.values.filter{$0 > 0}.count)
+    }
     let today:String
+    let logged:Int
+    let studyDays:Int
+    let spent:Int
+    let allowance:Int
+    let totalLeft:Int
+    let feasibleMinutes:Int
+    let reservedMinutes:Int
     let days:Int
     let capacity:Int
     let remaining:Int
     let minutes:Int
+    var math:Int { Int((Double(minutes) * 0.6).rounded()) }
+    var informatics:Int { Int((Double(minutes) / 15).rounded()) }
+    var physics:Int { minutes - math - informatics }
     let firstPass:Int
     let repeated:Int
     let subjectSummary:[String]
@@ -258,33 +352,43 @@ struct UECPace {
         let exam = calendar.date(from:DateComponents(year:2027,month:2,day:25))!
         let count = max(0,calendar.dateComponents([.day],from:start,to:exam).day ?? 0)
         days = count
-        let spent = (book.learning?.work ?? []).filter { calendar.isDate($0.day,inSameDayAs:now) }.reduce(0){$0 + $1.seconds}/60
-        var budget = 0, left = 0, ordinaryDays = 0
+        let tracking = Self.minutesTracked(book,now:now)
+        logged = tracking.logged
+        studyDays = tracking.count
+        spent = tracking.today
+        totalLeft = max(0,Self.baselineMinutes-logged)
+        let usual = calendar.isDateInWeekend(start) ? settings.weekend : settings.weekday
+        allowance = progress.todayBudget.flatMap { $0.date == date ? $0.minutes : nil } ?? usual
+        var calendarMinutes = 0, reserve = 0
         let formatter = StudyTransfer.calendarDate
         formatter.timeZone = calendar.timeZone
         for offset in 0..<min(count,3650) {
             guard let day = calendar.date(byAdding:.day,value:offset,to:start) else { continue }
-            let allowance = calendar.isDateInWeekend(day) ? settings.weekend : settings.weekday
-            let free = max(0,allowance - (offset == 0 ? spent : 0))
-            if offset == 0 { left = free }
             let key = formatter.string(from:day)
-            if key == "2027-02-24" { continue }
-            let timed = Self.timed.first { UECPlan.data.rows[$0].date == key }
-            let reserve = timed.map { [59,67].contains($0) ? 75 : 120 } ?? 0
-            if timed == nil { ordinaryDays += 1 }
-            budget += max(0,free - reserve)
+            if key == "2027-02-24" || key < "2026-12-21" { continue }
+            let normal = calendar.isDateInWeekend(day) ? settings.weekend : settings.weekday
+            let free = max(0,offset == 0 ? allowance-spent : normal)
+            calendarMinutes += free
+            if Self.timed.contains(where:{ UECPlan.data.rows[$0].date == key }) {
+                reserve += min(free,120)
+            }
         }
-        minutes = left
-        capacity = budget * 7 / 10
-        let units = UECPlan.data.syllabus
+        // Empty days spend no part of the 150h estimate. The estimate does
+        // not lock the learner out of additional study after hour 150.
+        minutes = count == 0 ? 0 : max(0,allowance-spent)
+        feasibleMinutes = min(calendarMinutes,totalLeft)
+        reservedMinutes = min(feasibleMinutes,reserve)
+        capacity = (feasibleMinutes-reservedMinutes) * 7 / 10
+        let units = Self.guided
         remaining = units.reduce(0) { total,unit in
             let record = progress.coverage[unit.id]
             if record?.result == "independent" { return total }
             return total + (record?.result == "assisted" ? (unit.minutes+1)/2 : unit.minutes)
         }
-        firstPass = progress.coverage.values.filter{$0.passes > 0}.count
-        repeated = progress.coverage.values.filter{$0.passes > 1}.count
+        firstPass = units.filter { (progress.coverage[$0.id]?.passes ?? 0) > 0 }.count
+        repeated = units.filter { (progress.coverage[$0.id]?.passes ?? 0) > 1 }.count
         subjectSummary = Self.subjects.map { prefix,name in
+            if prefix == "J" { return "Japanese · self-study · open on request" }
             let group = units.filter{$0.id.hasPrefix(prefix)}
             let pending = group.filter{(progress.coverage[$0.id]?.passes ?? 0) == 0}
             let remaining = pending.reduce(0) { $0 + (progress.coverage[$1.id]?.result == "assisted" ? ($1.minutes+1)/2 : $1.minutes) }
@@ -293,7 +397,7 @@ struct UECPace {
         let activeID = book.lessons[book.active].id
         let first = book.learning?.work.filter { $0.lesson == activeID }.map { $0.day }.min() ?? now
         let cutoffDay = calendar.date(byAdding:.day,value:-4,to:start) ?? start
-        neglected = Self.subjects.compactMap { prefix,name in
+        neglected = Self.subjects.filter { $0.0 != "J" }.compactMap { prefix,name in
             let group = units.filter{$0.id.hasPrefix(prefix)}
             guard group.contains(where:{ (progress.coverage[$0.id]?.passes ?? 0) == 0 }) else { return nil }
             let millis = group.compactMap { progress.coverage[$0.id]?.at }.max()
@@ -301,13 +405,15 @@ struct UECPace {
             return calendar.startOfDay(for:last) <= cutoffDay ? name : nil
         }
         if days == 0 { forecast = "UEC exam date reached" }
+        else if totalLeft == 0 { forecast = "150 hours logged · keep studying as needed" }
         else if remaining > capacity {
-            let gap = remaining-capacity
-            let extra = Int(ceil(Double(gap)/0.7/Double(max(1,ordinaryDays))))
-            forecast = "Coverage at risk · about \(gap) focused minutes short." +
-                (ordinaryDays > 0 ? " Budget about \(extra) extra minutes per regular day." : " Protect timed work and repair the largest gaps.")
+            forecast = "First pass at risk · about \(remaining-capacity) focused minutes short"
         }
-        else { forecast = "Estimated cushion · \(capacity-remaining) focused minutes" }
+        else if remaining > 0 {
+            forecast = "After first passes · about \(Self.duration(capacity-remaining)) for harder problems"
+        } else {
+            forecast = "Test unfamiliar problems, timed reasoning and delayed recall."
+        }
     }
 }
 
@@ -319,7 +425,7 @@ extension Lesson {
         let firstAssessment = c.uec == nil && index == 0 && c.timer?.active == nil
         if c.uec == nil {
             goal = UECPlan.data.goal
-            c.settings = GoalSettings(date:StudyTransfer.calendarDate.date(from:"2027-02-25"),target:78,weekday:60,weekend:60,reviewPercent:20)
+            c.settings = GoalSettings(date:StudyTransfer.calendarDate.date(from:"2027-02-25"),target:90,weekday:300,weekend:300,reviewPercent:20)
         }
         // Explicit references temporarily take precedence over a subject lock.
         if !u.diagnostic { u.subjectFocus = u.selectedSubject }
@@ -342,9 +448,19 @@ extension Lesson {
 
 extension Lesson {
     mutating func upgradeUEC() {
-        guard var u = course?.uec, goal == "UEC 前期 · 380+/500 · Math, Physics, Informatics, English" else { return }
-        goal = UECPlan.data.goal
-        if course?.settings.target == 76 { course?.settings.target = 78 }
+        guard var u = course?.uec, (u.planVersion ?? 0) < 2 else { return }
+        let earlierEnglish = goal == "UEC 前期 · 380+/500 · Math, Physics, Informatics, English"
+        let previousGoal = "UEC 私費外国人留学生選抜 · 390/500 · Math 150, Physics 75, Informatics 85, Japanese 80"
+        if earlierEnglish || goal == previousGoal { goal = UECPlan.data.goal }
+        course?.settings.target = 90
+        if course?.settings.weekday == 60 && course?.settings.weekend == 60 {
+            course?.settings.weekday = 300
+            course?.settings.weekend = 300
+        }
+        u.planVersion = 2
+        course?.uec = u
+        // Only the pre-Japanese English plan reused the language mock IDs.
+        guard earlierEnglish else { return }
         let mocks = [59,67]
         let old = u.checked.filter { mocks.contains($0) }
         if !old.isEmpty {
@@ -506,10 +622,13 @@ extension Notebook {
         let switching = choosing && subjectFocus != nil
         let mixed = selected == "auto" || (!choosing && progress.checkingReference)
         let prior = switching ? "none" : progress.directive?.unit ?? "none"
-        let graph = plan.syllabus.filter { unit in
-            mixed || progress.eligible(unit.id,subject:selected)
-        }.map { unit -> String in
-            let needs = unit.needs.filter { mixed || progress.eligible($0,subject:selected) }
+        let gradingReference = !choosing && progress.checkingReference
+        func visible(_ id:String) -> Bool {
+            gradingReference ? progress.canAssess(id) : progress.eligible(id,subject:selected)
+        }
+        let units = plan.syllabus.filter { visible($0.id) }
+        let graph = units.map { unit -> String in
+            let needs = unit.needs.filter(visible)
             let label = "\(unit.id) \(unit.title) | needs \(needs.joined(separator:",")) | \(unit.minutes)m"
             guard let record = progress.coverage[unit.id] else { return label + " | unknown" }
             let date = UECPace.dateString(Date(timeIntervalSince1970:record.at/1000))
@@ -520,10 +639,23 @@ extension Notebook {
             .compactMap { $0.history.last }.sorted { $0.date > $1.date }.prefix(6).map {
                 "\(UECPace.dateString($0.date)) \($0.method) \($0.result) \($0.evidence.prefix(300))"
             }
-        let summary = mixed ? pace.subjectSummary : pace.subjectSummary.filter { $0.hasPrefix(UECPace.subjectName(selected) ?? "Math") }
+        var due = [(id:String,record:UnitRecord)]()
+        for unit in units where progress.eligible(unit.id,subject:selected) {
+            if let record = progress.coverage[unit.id], record.recallDue(at:now) { due.append((unit.id,record)) }
+        }
+        due.sort { a,b in
+            if (a.record.passes == 0) != (b.record.passes == 0) { return a.record.passes == 0 }
+            return a.record.recallAt < b.record.recallAt
+        }
+        let reviews = due.map { id,record in
+            id + (record.passes == 0 ? " repair unaided" : record.passes == 1 ? " explain a new variation" : " combine ideas and defend assumptions")
+        }
+        let summary = mixed ? pace.subjectSummary.filter { !$0.hasPrefix("Japanese") } : pace.subjectSummary.filter { $0.hasPrefix(UECPace.subjectName(selected) ?? "Math") }
         let global = mixed ? "Other priorities \(pace.neglected). Reserved dates \(reserve). Oral evidence \(oral)." : ""
         let context = """
-        JST \(pace.today), \(pace.days) study days left until 2027-02-25. Time remaining today \(pace.minutes) min. Weekday \(c.settings.weekday), weekend \(c.settings.weekend) min.
+        JST \(pace.today), \(pace.days) calendar days until 2027-02-25. Logged \(pace.logged) of 9000 min on \(pace.studyDays) days since Dec 21. Estimated \(pace.totalLeft) left across nonconsecutive days. Feasible \(pace.feasibleMinutes) min including \(pace.reservedMinutes) reserved for papers. The estimate is not a time limit.
+        Today \(pace.spent) min logged of \(pace.allowance). Remaining \(pace.minutes) min. Day split guide, including retrieval and oral practice, Math \(pace.math), Physics \(pace.physics), Informatics \(pace.informatics). Adjust to evidence within the selected subject. Keep Japanese language study opt-in.
+        Eligible for cold retest \(reviews). Prioritize high-impact blockers. Use a changed setup and require the learner to justify the principle and its conditions. Reproducing the earlier solution is insufficient.
         First-pass estimate \(pace.remaining) min vs focused capacity \(pace.capacity) min. \(pace.forecast). \(summary.joined(separator:", ")).
         Subject \(selected). Active unit \(prior). \(global) 2027-02-24 is light recall only.
         Syllabus with prerequisites and independent pass counts
@@ -541,7 +673,7 @@ extension Notebook {
         Recent evidence, due skills and exam feedback. Generic estimates are secondary to the UEC forecast above.
         \(teachingContext(.daily,plan:schedule,targets:[],subjectFocus:selected))
         Recent checks \(Array(recent))
-        Previously attempted references (no automatic credit) \(mixed ? progress.checked.map{plan.rows[$0].title} : [])
+        Previously attempted references (no automatic credit) \(mixed ? progress.checked.filter{![59,67].contains($0)}.map{plan.rows[$0].title} : [])
         Previous task \(switching ? "subject changed" : progress.directive?.task ?? "see history")
         \(switching ? "" : l.coachHistory)
         Study material excerpts \(c.syllabus.prefix(18000))

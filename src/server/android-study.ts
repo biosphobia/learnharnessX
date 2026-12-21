@@ -3,6 +3,7 @@ import {changeTimer} from "../core/android-study/stopwatch.ts";
 import {startOral,stopOral} from "../core/android-study/oral.ts";
 import {effortFor,type Effort} from "../core/android-study/effort.ts";
 import {clampThinkingLevel} from "@earendil-works/pi-ai";
+import {setBudgetToday} from "../core/android-study/adaptive.ts";
 import {launch,reveal} from "../core/android-study/uec.ts";
 import { toolsFor, changeTools } from "./study-tools.ts";
 import { receive, transfer } from "./study-transfer.ts";
@@ -189,6 +190,7 @@ export async function androidStudy(req: Request) {
 					return Response.json({ tested: true, model: db.model || "gpt-6.3-astra" });
 				}
                 case "timer": changeTimer(c,body,at,randomUUID());break;
+                case "uecBudget": setBudgetToday(c,body.minutes,at); break;
                 case "oral": startOral(db,body.index,at); break;
                 case "oralStop": stopOral(c,at); break;
 				case "uec": launch(db,body.index,at,randomUUID());break;

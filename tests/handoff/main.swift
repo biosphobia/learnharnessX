@@ -16,15 +16,20 @@ if CommandLine.arguments[2] == "send" {
     precondition(CoachEffort.high.payload(["model":"other"],supported:nil)["reasoning"] == nil)
     var placement = Lesson()
     placement.loadUEC(0)
-    precondition(placement.course!.settings.target == 78 && placement.course!.quiet && UECPlan.data.rows.count == 71)
+    precondition(placement.course!.settings.target == 90 && placement.course!.quiet && UECPlan.data.rows.count == 71)
+    precondition(placement.course!.settings.weekday == 300 && placement.course!.settings.weekend == 300)
+    precondition(placement.course!.uec!.planVersion == 2 && placement.goal.contains("450/500"))
+    let diagnostic = placement.entries.last!.text
+    precondition(diagnostic.contains("7) ") && !diagnostic.contains("8) "))
     var old = placement
     old.goal = "UEC 前期 · 380+/500 · Math, Physics, Informatics, English"
+    old.course?.uec?.planVersion = nil
     old.course?.settings.target = 76
     old.course?.uec?.checked = [0,14,59]
     old.course?.uec?.index = 59
     old.upgradeUEC()
     old.upgradeUEC()
-    precondition(old.course?.settings.target == 78 && old.goal.contains("Japanese 80"))
+    precondition(old.course?.settings.target == 90 && old.goal.contains("Japanese 90"))
     precondition(old.course?.uec?.checked == [0,14] && old.entries.last!.text.contains("小論文"))
     placement.loadUEC(14)
     precondition(placement.course!.uec!.index == 0)
@@ -102,6 +107,25 @@ if CommandLine.arguments[2] == "send" {
     adaptive.course!.uec!.directive = CoachDirective(unit:"M3",reason:"Test the domain",minutes:9,task:"どの値を除外しますか。")
     adaptive.entries.append(Entry(coach:true,text:"Earlier algebra prompt"))
     adaptive.course!.uec!.coverage["M3"] = UnitRecord(result:"independent",at:1797285123250,passes:1,evidence:"Stated the restriction")
+    // A 0.18 notebook may still have the original target and an unfinished solution.
+    adaptive.course!.uec!.planVersion = nil
+    adaptive.goal = "UEC 私費外国人留学生選抜 · 390/500 · Math 150, Physics 75, Informatics 85, Japanese 80"
+    adaptive.course!.settings.target = 78
+    adaptive.course!.settings.weekday = 60
+    adaptive.course!.settings.weekend = 60
+    let messageCount = adaptive.entries.count
+    adaptive.upgradeUEC()
+    precondition(adaptive.goal == UECPlan.data.goal && adaptive.course!.settings.target == 90)
+    precondition(adaptive.course!.settings.weekday == 300 && adaptive.course!.settings.weekend == 300)
+    precondition(adaptive.entries.count == messageCount && adaptive.course!.uec!.checked == [0])
+    precondition(adaptive.thoughts == "unsent algebra" && adaptive.hasPhotoDraft && adaptive.pages[0].ink == Data([0,9,3]))
+    precondition(adaptive.course!.uec!.directive?.unit == "M3" && adaptive.course!.uec!.coverage["M3"]?.passes == 1)
+    adaptive.course!.uec!.todayBudget = .init(date:"2026-12-21",minutes:140)
+    // Changing the old default back deliberately must survive future upgrades.
+    adaptive.course!.settings.weekday = 60
+    adaptive.course!.settings.weekend = 60
+    adaptive.upgradeUEC()
+    precondition(adaptive.course!.settings.weekday == 60 && adaptive.course!.settings.weekend == 60)
     b.lessons.append(adaptive)
     b.active = 1
     b.upgradeLearning()
@@ -158,6 +182,10 @@ if CommandLine.arguments[2] == "send" {
     precondition(b.lessons[2].exercise?.method == "Oral 1")
     let adaptive = b.lessons[3]
     precondition(adaptive.phase == .teach)
+    precondition(adaptive.course!.uec!.planVersion == 2 && adaptive.course!.settings.target == 90)
+    precondition(adaptive.course!.settings.weekday == 60 && adaptive.course!.settings.weekend == 60)
+    precondition(adaptive.course!.uec!.todayBudget?.date == "2026-12-21" && adaptive.course!.uec!.todayBudget?.minutes == 140)
+    precondition(b.lessons[2].course!.uec!.todayBudget?.date == "2026-12-22" && b.lessons[2].course!.uec!.todayBudget?.minutes == 0)
     precondition(!adaptive.hasPhotoDraft && adaptive.savedPhotoDrafts?.first?.first?.tag == "Earlier algebra")
     precondition(adaptive.savedPhotoDrafts?.first?.first?.data == Data([255,216,254]))
     precondition(adaptive.timerOffer?.timerMinutes == 7)
@@ -201,7 +229,19 @@ if CommandLine.arguments[2] == "send" {
     precondition(revised.lessons[3].respondToTimer(offerID,start:false,now:resumed))
     revised.lessons[1].course?.timer?.update(.resume,at:resumed)
     revised.lessons[1].course?.timer?.update(.finish,at:resumed.addingTimeInterval(5))
+    // An eight-minute answer overlaps a twelve-minute timer. Both clients
+    // should charge twelve minutes against the same Tokyo day's allowance.
+    let session = ISO8601DateFormatter().date(from:"2026-12-21T00:05:00+09:00")!
+    var watch = StudyTimer()
+    watch.update(.start,at:session)
+    watch.update(.finish,at:session.addingTimeInterval(720))
+    revised.lessons[3].course!.timer = watch
+    revised.learning!.work.append(StudyBlock(day:session,seconds:480,review:false,lesson:adaptive.id))
+    var preview = revised
+    preview.active = 3
+    let forecast = UECPace(preview,now:session.addingTimeInterval(1500))
+    precondition(forecast.minutes == 128 && forecast.totalLeft == 8988)
     revised.advanceRevision()
     try JSONEncoder().encode(StudyTransfer(revised)).write(to:folder.appendingPathComponent("again.json"))
-    print("Swift returned work, deadline, ink, timer and ancestry verified")
+    print("Swift verified the 450-point upgrade, daily budgets, work, deadline, ink, timer and ancestry")
 }

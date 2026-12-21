@@ -235,7 +235,7 @@ struct Desk:View {
                     subjectOption(UECPace.subjects[i].0, UECPace.subjects[i].1, u)
                 }
                 Divider()
-                subjectOption("auto", "Mixed · all subjects", u)
+                subjectOption("auto", "Mixed · Math, Physics and Informatics", u)
             } label:{
                 HStack(spacing:6) {
                     Text(u.subjectName).fontWeight(.semibold)

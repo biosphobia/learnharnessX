@@ -2,9 +2,9 @@ import { figureRules } from "./figure-rules.ts";
 import {pages,pageRefs,imageRules} from "./photos.ts";
 import {timerContext,timingRules,maySuggest,offerInstruction,suggestion} from "./stopwatch.ts";
 import {confidenceValues} from "./confidence.ts";
-import {assign,choose,routeContext,recordUnits,pace,units,directive,effectiveSubject,permits,subjectFocus,focusActivity,type SubjectFocus} from "./adaptive.ts";
+import {assign,choose,routeContext,recordUnits,pace,units,directive,effectiveSubject,canAssign,focusedSkill,subjectFocus,focusActivity,type SubjectFocus} from "./adaptive.ts";
 import {oralInput,acceptOral} from "./oral.ts";
-import {guidance} from "./uec.ts";
+import {guidance,program} from "./uec.ts";
 import { z } from "zod";
 import { teaching, protocol } from "./doctrine.ts";
 import { assess, grade, mapTopics, plan, targets, level, key, type Course, type Ledger } from "./engine.ts";
@@ -93,17 +93,6 @@ function recentTurns(c: Course, scope: SubjectFocus, switching: boolean) {
 	return assessment < 0 ? recent : recent.slice(assessment + 2);
 }
 
-const subjectBySkill = new Map([...units.values()].map(x => [key(x.title), x.id]));
-function focusedSkill(db: Ledger, course: Course, scope: SubjectFocus, id: string) {
-	if (scope === "auto") return true;
-	const skill = db.skills[id];
-	if (!skill || !course.route.includes(id)) return false;
-	const name = subjectBySkill.get(id);
-	if (name) return permits(scope, name);
-	const attempt = skill.attempts.at(-1);
-	return attempt?.subject === course.id && attempt.method.startsWith("Coach · " + scope);
-}
-
 export function prepare(db: Ledger, r: RequestData, now: number) {
 	const c = db.courses[db.active]!,
 		p = plan(db, now),
@@ -122,7 +111,8 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 	const subject = u ? r.subjectFocus ?? effectiveSubject(u) : "auto";
 	const switching = !!u && choosing && (subject !== effectiveSubject(u) || !!r.subjectFocus);
 	const mixed = u && (!u.checked.includes(0) || (!choosing && !u.directive && u.index !== 0));
-	const scope = mixed ? "auto" : subject;
+	const explicitJapanese = u && !choosing && ((!u.directive && (u.index===59||u.index===67)) || u.directive?.unit.startsWith("J"));
+ const scope = explicitJapanese ? "J" : mixed ? "auto" : mock&&c.uec?effectiveSubject(c.uec):subject;
 	const inScope = (id: string) => focusedSkill(db, c, scope, id);
  if (choosing && (c.quiet || !c.uec!.checked.includes(0))) throw Error("Submit independent work before changing tasks.");
  if (!c.goal.trim()) throw Error("Set your goal first.");
@@ -131,7 +121,7 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 	if ((checking || r.action === "Ask") && !r.answer.trim() && !r.photo && !r.photos?.length) throw Error("Write a response or attach your working first.");
 	if (c.quiet && ["Ask", "Hint", "Compare solutions"].includes(r.action))
 		throw Error("Finish independent practice first.");
-	const ids = choosing ? [] : (checking ? c.exercise?.targets ?? [] : targets(db, c, r.action, now)).filter(inScope);
+	const ids = choosing ? [] : u && r.action==="Extra review" ? p.due.filter(inScope).slice(0,3) : (checking ? c.exercise?.targets ?? [] : targets(db, c, r.action, now)).filter(inScope);
 	if (r.action === "Extra review" && !ids.length) throw Error("Nothing is due yet.");
 	const selected = c.files.filter((f) =>
 		mark
@@ -155,10 +145,10 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 		text: mock || mark ? f.text : f.text.slice(0, 12000),
 		imageNumbers: (f.images ?? (f.image ? [f.image] : [])).slice(0, mark ? undefined : r.paper ? 16 : 3).map(attach),
 	}));
-	const forecast = u && pace(db, now, c);
+	const forecast = c.uec && pace(db, now, c);
 	const course = forecast ? {
 		goal:c.goal,target:c.target, ...forecast,
-		...(scope === "auto" ? {} : {
+		...(scope === "auto" ? {bySubject:forecast.bySubject.filter(s=>s.prefix!=="J")} : {
 			bySubject: forecast.bySubject.filter(s => s.prefix === scope),
 			neglected: undefined,
 			rehearsal: undefined,
@@ -244,7 +234,9 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 					' Return {"message":"plain text for learner","method":"...","topics":[],"checks":[]}. Begin with diagnosis. Map prerequisites and Begin must supply topics. Answer questions directly, then return to the current task unless the learner explicitly requests a new one. Keep hints on the current step. On a miss, elicit a correction and schedule a fresh transfer check. If time is tight prioritize high-weight blockers. Avoid giving methods away on retrieval. Use the same skill names across courses only for identical concepts.');
 	const drawings = mock && r.paper ? "" : figureRules(choosing ? "directive.task" : mark ? "feedback" : mock ? "question" : "message");
  const suggestTimer = maySuggest(c, u && checking ? "Continue" : r.action);
- return { system:system+drawings+(mock||mark?"":guidance(c,r.action,subject))+(suggestTimer?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
+ return { system:system+drawings+(mock||mark ?
+  (c.uec ? "\n"+program.intensive+(mock?"\nCreate a timed exam for "+(scope==="auto"?"math, physics and informatics":({M:"math",P:"physics",I:"informatics",J:"Japanese (explicitly chosen)"}[scope]))+". Include unfamiliar multi-step reasoning and justify-why questions. When a reserved paper is explicitly supplied, use that paper as given.":"\nMark the paper as written. Give partial credit only for justified work. Do not append lessons or directives."):"")
+  :guidance(c,r.action,subject))+(suggestTimer?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
 }
 function readReply(raw: string) {
     return JSON.parse(
@@ -369,7 +361,7 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 	// A malformed optional proposal must never discard valid written feedback.
 	const proposal = u && (checking || (r.action === "Ask" && data.redirect === true))
 		? directive.safeParse(data.directive).data : undefined;
-	const next = proposal && permits(focus, proposal.unit) ? proposal : undefined;
+	const next = proposal && canAssign(focus, proposal.unit) ? proposal : undefined;
  let studyTopics:string[]|undefined;
 	if (["Map prerequisites", "Begin"].includes(r.action) && !l.topics?.length)
 		throw Error("Coach did not return a map. Retry.");
@@ -378,9 +370,10 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 	if (checking) {
 		if(c.uec){
    const mixed = !c.uec.checked.includes(0) || (!c.uec.directive && c.uec.index !== 0);
+   const explicitJ = (!c.uec.directive && [59,67].includes(c.uec.index)) || c.uec.directive?.unit.startsWith("J");
    if(!c.uec.directive&&!c.uec.checked.includes(c.uec.index))c.uec.checked.push(c.uec.index);
    if(r.photos?.length||r.photo||/[^\s?？0-9.,、。)）]/.test(r.answer)||!/[?？]/.test(r.answer)){
-    const recorded=recordUnits(c.uec,data.unitChecks,!!c.exercise?.help,at,mixed?"auto":focus);
+    const recorded=recordUnits(c.uec,data.unitChecks,!!c.exercise?.help,at,explicitJ?"J":mixed?"auto":focus);
     if(recorded?.size)studyTopics=Array.from(recorded,id=>units.get(id)!.title);
    }
   }

@@ -198,18 +198,22 @@ struct CoachExcerpt:View {
     var body:some View {
         let all = CoachBlock.parse(value)
         let questions = all.filter { $0.number != nil }
-        let paged = diagnostic && questions.compactMap(\.number) == Array(1...8)
-        let shown = paged ? [questions[index]] : all
+        // Older saved assessments include a Japanese probe. Keep them readable
+        // without adding it to the seven-question intensive assessment.
+        let count = questions.count
+        let paged = diagnostic && (7...8).contains(count) && questions.compactMap(\.number) == Array(1...count)
+        let current = max(0,min(index,count-1))
+        let shown = paged ? [questions[current]] : all
         VStack(alignment:.leading,spacing:6) {
             if paged {
                 HStack {
-                    Button("All 8 questions",action:open)
+                    Button("All \(count) questions",action:open)
                     Spacer()
-                    Button { index = max(0,index-1) } label: { Image(systemName:"chevron.left").deskIcon() }
-                        .disabled(index == 0).accessibilityLabel("Previous question")
-                    Text("Q\(index+1) of 8").monospacedDigit().font(.subheadline.weight(.medium))
-                    Button { index = min(7,index+1) } label: { Image(systemName:"chevron.right").deskIcon() }
-                        .disabled(index == 7).accessibilityLabel("Next question")
+                    Button { index = max(0,current-1) } label: { Image(systemName:"chevron.left").deskIcon() }
+                        .disabled(current == 0).accessibilityLabel("Previous question")
+                    Text("Q\(current+1) of \(count)").monospacedDigit().font(.subheadline.weight(.medium))
+                    Button { index = min(count-1,current+1) } label: { Image(systemName:"chevron.right").deskIcon() }
+                        .disabled(current == count-1).accessibilityLabel("Next question")
                 }
                 Text("No notes · Explain one step for each answer. Write ? if unsure.").font(.footnote).foregroundStyle(.secondary)
             }

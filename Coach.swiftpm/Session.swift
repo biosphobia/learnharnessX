@@ -393,7 +393,7 @@ import PencilKit
         let ordered = records.sorted { reviewDate($0) < reviewDate($1) }
         var ideas:[String] = []
         for idea in ordered.filter({ idea in
-            guard let u = l.course?.uec, u.selectedSubject != "auto", !u.checkingReference else { return true }
+            guard let u = l.course?.uec else { return true }
             guard let skill = skills[idea.skillKey ?? Concept.key(idea.claim)] else { return false }
             return u.relevant(skill,lesson:l.id)
         }).prefix(36) {

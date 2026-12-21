@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { ConfidenceScale, GuidedReply, SubjectPicker, StudyNavigation } from "../components/study-desk.tsx";
-import { CoachPanel } from "../components/study-coach-panel.tsx";
-import { challenge } from "../src/core/android-study/uec.ts";
+import { CoachPanel, diagnosticBlanks } from "../components/study-coach-panel.tsx";
+import { challenge, launch } from "../src/core/android-study/uec.ts";
+import { initial } from "../src/core/android-study/engine.ts";
+import { UECBudget, UECCard } from "../components/uec-plan.tsx";
 (globalThis as Record<string, unknown>).React = React;
 
 function render(text:string){
@@ -13,24 +15,29 @@ function render(text:string){
 	return parseHTML("<html><body>"+html+"</body></html>").document;
 }
 
-test("Coach lays out original and spaced UEC prompts without adding answers",()=>{
+test("Seven-question assessment and older eight-question notebooks both keep numbered formulas and notes",()=>{
 	const current = challenge(0);
-	const compact = current.replace(/\s+([1-8]\) )/g," $1");
-	const spaced = compact.replace(/ ([1-8]\) )/g,"\n\n$1");
-	for (const source of [current,compact,spaced]){
-		const doc = render(source);
-		const prompts = [...doc.querySelectorAll(".coach-question")];
-		assert.equal(prompts.length,8);
-		assert.equal(doc.querySelectorAll(".coach-subject").length,4);
-		assert.deepEqual(prompts.map(x=>x.querySelector(".coach-question-number")?.textContent),["Q1","Q2","Q3","Q4","Q5","Q6","Q7","Q8"]);
-		assert.equal(prompts[0]?.querySelector(".katex")?.getAttribute("data-tex"),String.raw`\dfrac{3}{4} - \dfrac{2}{3}`);
-		assert.match(prompts[5]!.textContent!,/constant speed/);
-		assert.match(prompts[6]!.textContent!,/\[2,5,4\]/);
-		assert.match(prompts[7]!.textContent!,/因果関係/);
-		assert.doesNotMatch(prompts[7]!.textContent!,/minutes/);
-		assert.match(doc.querySelector(".coach-notes")!.textContent!,/25 minutes/);
-		assert.doesNotMatch(doc.querySelector(".coach-copy")!.textContent!,/1\/12|Check only after submitting/);
-		assert.equal(doc.querySelector(".katex-error"),null);
+	const original = current.replace("Trace s.", "Trace s. 8) 「学習意欲」筆者が因果関係を断定しない理由を述べなさい。").replace("seven probes","eight probes");
+	assert.equal(diagnosticBlanks,"1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?");
+	for (const [sourceText, count] of [[current,7], [original,8]] as const) {
+		const compact = sourceText.replace(/\s+([1-8]\) )/g," $1");
+		const spaced = compact.replace(/ ([1-8]\) )/g,"\n\n$1");
+		for (const source of [sourceText,compact,spaced]){
+			const doc = render(source);
+			const prompts = [...doc.querySelectorAll(".coach-question")];
+			assert.equal(prompts.length,count);
+			assert.equal(doc.querySelectorAll(".coach-subject").length,count-4);
+			assert.deepEqual(prompts.map(x=>x.querySelector(".coach-question-number")?.textContent),Array.from({length:count},(_,i)=>"Q"+(i+1)));
+			assert.equal(prompts[0]?.querySelector(".katex")?.getAttribute("data-tex"),String.raw`\dfrac{3}{4} - \dfrac{2}{3}`);
+			assert.match(prompts[5]!.textContent!,/constant speed/);
+			assert.match(prompts[6]!.textContent!,/\[2,5,4\]/);
+			if (count===8) assert.match(prompts[7]!.textContent!,/因果関係/);
+			else assert.ok(![...doc.querySelectorAll(".coach-subject")].some(h=>h.textContent==="Japanese"));
+			assert.doesNotMatch(prompts.at(-1)!.textContent!,/minutes/);
+			assert.match(doc.querySelector(".coach-notes")!.textContent!,/25 minutes/);
+			assert.doesNotMatch(doc.querySelector(".coach-copy")!.textContent!,/1\/12|Check only after submitting/);
+			assert.equal(doc.querySelector(".katex-error"),null);
+		}
 	}
 });
 test("Compact numbered coaching replies and ordinary Markdown preserve their content",()=>{
@@ -113,4 +120,46 @@ test("Subject control honors a protected draft and the learning map remains unde
 	const nav=screen(<StudyNavigation tab="Map" oral={false} go={()=>{}}/>);
 	assert.equal(nav.querySelector('[aria-pressed="true"]')?.textContent,"Progress");
 	assert.equal(nav.querySelectorAll("button").length,5);
+});
+
+test("UEC targets and time are distinct from assessed retention, and Japanese is on request",()=>{
+	const db=initial(), now=Date.parse("2026-12-21T13:00:00+09:00");
+	const renderMap=()=>screen(<UECCard db={db} now={now} send={()=>{}} blocked={false}/>);
+	const welcome=renderMap();
+	assert.match(welcome.querySelector("h2")!.textContent!,/450 \/ 500/);
+	assert.deepEqual([...welcome.querySelectorAll(".uec-targets dd")].map(n=>n.textContent),["180 / 200","90 / 100","90 / 100","90 / 100"]);
+	launch(db,undefined,now,"exam");
+	const c=db.courses[db.active]!,u=c.uec!;
+	c.quiet=false;
+	u.checked.push(0);
+	u.index=4;
+	u.subjectFocus="M";
+	const good={result:"independent",evidence:"Correct",at:now,passes:1} as const;
+	u.coverage={M1:good,P1:{...good,passes:2},J1:{...good,passes:2}};
+	const map=renderMap();
+	assert.deepEqual([...map.querySelectorAll(".uec-evidence strong")].map(n=>n.textContent),["2 / 74","1 / 74"]);
+	assert.equal(map.querySelector(".uec-hours progress")?.getAttribute("value"),"0");
+	assert.doesNotMatch(map.body.textContent!,/電子化で資料/);
+	assert.match(map.querySelector(".board-start button")!.textContent!,/Math/);
+	u.subjectFocus="J";
+	const japanese=renderMap();
+	assert.match(japanese.body.textContent!,/電子化で資料/);
+	assert.equal(japanese.querySelector(".board-start"),null);
+});
+
+test("Today keeps the flexible 150-hour schedule closed until asked and respects shorter days",()=>{
+	const db=initial(), now=Date.parse("2026-12-21T16:00:00+09:00");
+	launch(db,undefined,now,"exam");
+	const plan=(time=now)=>screen(<UECBudget db={db} now={time} send={async()=>true}/>);
+	assert.ok(plan().querySelector("details.uec-budget:not([open])"));
+	assert.equal(plan().querySelector("input[name='minutes']")?.getAttribute("value"),"300");
+	assert.match(plan().body.textContent!,/Math 3h · Physics 1h 40m · Informatics 20m/);
+	const c=db.courses[db.active]!;
+	c.weekday=90;
+	db.work.push({seconds:1200,at:now,subject:c.id,review:false});
+	const shorter=plan();
+	assert.match(shorter.querySelector("summary")!.textContent!,/1h 10m left/);
+	assert.match(shorter.querySelector("summary")!.textContent!,/149h 40m in plan/);
+	assert.equal(shorter.querySelector("input[name='minutes']")?.getAttribute("min"),"0");
+	assert.equal(plan(Date.parse("2027-02-25T10:00:00+09:00")).querySelector("details"),null);
 });

@@ -20,7 +20,15 @@ import PencilKit
         let mode = source == nil ? "Write original problems matching the depth and distribution of the examples. Mix methods, do not announce them. No references to unseen diagrams." : "Transcribe the selected reserved paper into the specified number of groups, preserving all questions and official marks. Refer to original page numbers for diagrams. Use the paired marking scheme if included. Do not invent missing questions."
         let material = source.map { $0.text + "\nOfficial key:\n" + (key?.text ?? "") } ?? s.course.syllabus
         let images = source.map { $0.images + (key?.images ?? []) } ?? Array(s.course.sources.filter{$0.study}.flatMap{$0.images}.prefix(4))
-        let draft = try await request(ExamDraft.self,account:s.account,instructions:directions+mode+(source == nil ? Doctrine.figures("question") : ""),text:s.lesson.goal+"\n"+material,images:images)
+        var instructions = directions + "\n" + mode
+        if source == nil {
+            if let progress = s.course.uec {
+                instructions += "\n" + UECPlan.data.intensive + "\n" + progress.scope()
+                instructions += "\nCreate only the requested mock JSON. Use unseen exam-level problems with Japanese wording. Reserve marks for conditions, justified reasoning and checks. Keep the rubric private."
+            }
+            instructions += Doctrine.figures("question")
+        }
+        let draft = try await request(ExamDraft.self,account:s.account,instructions:instructions,text:s.lesson.goal+"\n"+material,images:images)
         var exam = try draft.validated(minutes:minutes,count:count)
         exam.source = source?.id
         exam.key = source == nil ? nil : key?.id
@@ -55,6 +63,7 @@ import PencilKit
             body += "\nOfficial marking guidance follows, including any remaining images.\n"+key.text
             images += key.images
         }
-        return try await request(ExamGrade.self,account:s.account,instructions:rules+Doctrine.figures("feedback"),text:body,images:images)
+        let uec = s.course.uec == nil ? "" : "\nGrade the submitted questions only. Respect the key and marks. Identify the first unjustified line or missing condition and ask for one repair. Explain in English and separate Japanese clarity from conceptual errors."
+        return try await request(ExamGrade.self,account:s.account,instructions:rules+uec+Doctrine.figures("feedback"),text:body,images:images)
     }
 }

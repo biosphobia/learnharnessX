@@ -19,14 +19,18 @@ const expressions = new Map([
 function assessment(body: string) {
 	// Both the old one-paragraph prompt and the newer spaced version can be in a notebook.
 	const markers = [...body.matchAll(/(?:^|\s)([1-8])\)\s+/g)];
-	if (markers.length !== 8 || markers.some((m,i) => Number(m[1]) !== i+1)) return;
+	if (![7,8].includes(markers.length) || markers.some((m,i) => Number(m[1]) !== i+1)) return;
 	const intro = body.slice(0,markers[0]!.index).trim();
 	const items = markers.map((m,i) => body.slice(m.index + m[0].length,markers[i+1]?.index).trim());
-	const [last, ...notes] = items[7]!.split(/\n\s*\n/);
-	items[7] = last!;
+	const [last, ...notes] = items.at(-1)!.split(/\n\s*\n/);
+	items[items.length - 1] = last!;
 	if (items.some(item => !item)) return;
 	return {intro,items,notes:notes.join("\n\n").trim()};
 }
+
+// An unfinished eight-question assessment can survive an upgrade. Only label
+// the seven required answers until the learner elects to study Japanese.
+export const diagnosticBlanks = "1 ?  2 ?  3 ?  4 ?  5 ?  6 ?  7 ?";
 
 // Recover compact numbered prose from older replies. Leave code, tables, math
 // and nonconsecutive labels alone, so a coordinate or algorithm stays literal.

@@ -60,7 +60,7 @@ test("one oral assessment survives mid-defense handoff without written credit",(
  assert.equal(next.work.length,0);
  const end=now+480000;
  applyReply(next,req,[],JSON.stringify({message:"Evidence",scores:[2,2,2,2,0]}),end,end);
- assert.deepEqual(wire(current.uec),{index:14,checked:[0],seen:[]});
+ assert.deepEqual(wire(current.uec),{index:14,checked:[0],seen:[],planVersion:2});
  assert.equal(next.work[0]?.seconds,480);
  assert.equal(current.quiet,false);
  const s=next.skills[key("Oral 1 · Math")]!;

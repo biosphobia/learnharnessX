@@ -8,7 +8,7 @@ struct UECView:View {
     }
     var body:some View {
         let data = UECPlan.data
-        Section("UEC · 25 Feb 2027 · 390 / 500 · 私費外国人留学生選抜") {
+        Section("UEC · 25 Feb 2027 · 450 / 500 · 私費外国人留学生選抜") {
             if let r = s.course.uec?.oral {
                 Text("口頭試問 · \(r.task.subject) · \(r.stage) \(r.step+1)/3").font(.headline)
                 if let start = s.lesson.exercise?.start {
@@ -22,8 +22,9 @@ struct UECView:View {
                 Button("Resume on Blackboard") { close() }.buttonStyle(StudyButton(primary:true))
                 Button("End without grading") { s.leaveOral() }
             } else if let u = s.course.uec {
+                budget(UECPace(s.book),progress:u)
                 if u.diagnostic {
-                    Text("Answer the eight questions without notes. Use ? for gaps. Submit with Check on the Blackboard.")
+                    Text("Answer questions 1–7 without notes. Skip any older Japanese question. Use ? for gaps, then tap Check on the Blackboard.")
                     CoachText(u.challenge)
                     PromptTimerOffer(s:s)
                     Button("Return to Blackboard") { close() }
@@ -36,7 +37,8 @@ struct UECView:View {
                 }
                 DisclosureGroup("Daily routine and score targets") {
                     Text(data.budget)
-                    Text("Math 150/200 · Physics 75 · Informatics 85 · Japanese 80. Minimum 380, aim 390. Use your external PDFs. Keep 2026 前期 sealed until Feb 19. Japanese · 読解と小論文 · 16:20–17:35. Two original practice sets included.")
+                    Text("Math 180/200 · Physics 90 · Informatics 90 · Japanese 90. Japanese is self-study unless you choose it. Keep explaining your math and science reasoning in Japanese.")
+                    Text("Keep 2026 前期 sealed for Feb 19 and 20. Rehearse with original problems and alternate conditions first.")
                 }
             } else {
                 let existing = s.book.lessons.firstIndex{$0.course?.uec != nil}
@@ -49,6 +51,42 @@ struct UECView:View {
                 Text("Math first · 25-minute diagnostic. If you started on Android, import via Sync first.").font(.footnote)
             }
         }.listRowBackground(DeskTheme.panel).disabled(s.busy || s.course.exams.last.map{$0.percent == nil} == true)
+    }
+    @ViewBuilder func budget(_ pace:UECPace,progress:UECProgress) -> some View {
+        let limit = Double(UECPace.baselineMinutes)
+        ProgressView(value:min(Double(pace.logged),limit),total:limit) {
+            Text("\(UECPace.duration(pace.logged)) logged · \(UECPace.duration(pace.totalLeft)) left of 150h")
+        }.tint(DeskTheme.accent)
+        if pace.days > 0 {
+            Stepper("Today · \(pace.allowance) min total",value:Binding(get:{ min(720,pace.allowance) },set:{ value in
+                s.course.uec?.todayBudget = UECTodayBudget(date:UECPace.dateString(Date()),minutes:value)
+            }),in:0...720,step:5)
+            Menu("Change today’s time") {
+                ForEach([0,30,60,90,120,180,240,300],id:\.self) { m in
+                    Button(m == 0 ? "Rest day" : UECPace.duration(m)) {
+                        s.course.uec?.todayBudget = UECTodayBudget(date:UECPace.dateString(Date()),minutes:m)
+                    }
+                }
+                if progress.todayBudget?.date == pace.today {
+                    Button("Use usual schedule") { s.course.uec?.todayBudget = nil }
+                }
+            }
+            if pace.today == "2027-02-24" {
+                Text("Light recall only today. Protect your rest.").font(.footnote)
+            } else if pace.minutes > 0 {
+                Text("\(pace.minutes) min left today · Math \(pace.math) · Physics \(pace.physics) · Informatics \(pace.informatics)")
+                    .font(.subheadline).monospacedDigit()
+            } else {
+                Text("No time planned for the rest of today. Your next lesson will wait.").font(.footnote)
+            }
+            if pace.feasibleMinutes < pace.totalLeft {
+                Text("Your current schedule fits about \(UECPace.duration(pace.feasibleMinutes)) before the exam. Prioritize missed reasoning and timed practice.").font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        DisclosureGroup("How time is counted") {
+            Text("\(pace.studyDays) study days logged. Spread 30 five-hour days across shorter sessions as needed. Empty days spend no hours. Today’s limit includes work already logged and resets at midnight in Japan. The subject split is a guide. Coach stays on your selected subject.").font(.footnote)
+            Text("From Dec 21 each Tokyo day counts the larger of this course’s checked work and timer time. Checked work can include pauses. Timers count on their start day. Pause the stopwatch during breaks.").font(.footnote)
+        }
     }
     @ViewBuilder func adaptive(_ u:UECProgress) -> some View {
         let pace = UECPace(s.book)
@@ -73,7 +111,7 @@ struct UECView:View {
         }
         Button("Return to Blackboard") { close() }.buttonStyle(StudyButton(primary:true))
         Text("Use Check for feedback and your next step. Use Ask to explore an idea. Change the subject from the Coach panel.").font(.footnote)
-        let total = UECPlan.data.syllabus.count
+        let total = UECPace.guided.count
         ProgressView(value:Double(pace.firstPass),total:Double(total)) {
             Text("\(pace.firstPass)/\(total) independent · \(pace.repeated) repeated after a delay")
         }
@@ -111,7 +149,7 @@ struct UECView:View {
             Text("Sealed until \(row.date) in Japan.")
         } else {
             CoachText(row.question)
-            CoachText(row.partner).foregroundStyle(.secondary)
+            if let partner = u.partner(for:row) { CoachText(partner).foregroundStyle(.secondary) }
             if selected != u.index || u.directive != nil {
                 Button("Study this reference") { load(selected) }.disabled(!canSwitch)
             } else if u.checked.contains(selected) {
@@ -130,7 +168,7 @@ struct UECView:View {
         let round = OralRound(index:index)
         let due = s.book.dueOral()
         let reviewed = s.book.learning?.skills[round.key]?.history.isEmpty == false
-        let budget = s.course.settings.available(Date())
+        let budget = UECPace(s.book).minutes
         let minutes = budget >= 120 ? 20 : (budget >= 90 ? 15 : 8)
         Text("口頭試問 · \(minutes) min").font(.headline)
         Text("Show your approach in Japanese, justify it and handle one changed condition. Get feedback in English.").font(.subheadline)

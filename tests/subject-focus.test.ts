@@ -32,7 +32,7 @@ test("A single mixed diagnostic check gives feedback and one focused task withou
  assert.equal(effectiveSubject(u),"M");
  assert.throws(()=>prepare(db,move("P"),now));
  const packet=prepare(db,answer,now+30000);
- assert.equal(JSON.parse(packet.text).planning.syllabus.length,79);
+ assert.equal(JSON.parse(packet.text).planning.syllabus.length,74);
  assert.match(packet.system,/Subject focus: Math/);
  assert.doesNotMatch(packet.system,/Omit directive|invite Continue/);
  applyReply(db,answer,[],JSON.stringify({
@@ -119,9 +119,10 @@ test("Subject selection is atomic, scopes planning and conversation, survives sy
  assert.equal(progress.safeParse({...u,subjectFocus:"M"}).success,false);
  assert.equal(progress.safeParse({...u,subjectFocus:"invalid"}).success,false);
  assert.equal(effectiveSubject({...u,subjectFocus:undefined}),"P");
- applyReply(db,move("auto"),[],JSON.stringify({directive:task("J2")}),now+9000,now+10000);
+ assert.throws(()=>applyReply(db,move("auto"),[],JSON.stringify({directive:task("J2")}),now+9000,now+10000));
+ applyReply(db,move("auto"),[],JSON.stringify({directive:task("M2")}),now+9000,now+10000);
  assert.equal(effectiveSubject(u),"auto");
- assert.equal(JSON.parse(prepare(db,answer,now+12000).text).planning.syllabus.length,program.syllabus.length);
+ assert.equal(JSON.parse(prepare(db,answer,now+12000).text).planning.syllabus.length,program.syllabus.filter(t=>!t.id.startsWith("J")).length);
 });
 
 test("Legacy message-only feedback remains usable, keeps the diagnostic closed and preserves the course",()=>{

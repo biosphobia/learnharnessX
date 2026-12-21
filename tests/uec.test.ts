@@ -21,7 +21,7 @@ test("UEC assessment, diagnosis, no answer leakage, transfer and recovery",()=>{
  launch(db,undefined,now,"course");
  const c=db.courses[1]!;
  assert.equal(c.deadline,"2027-02-25");
- assert.equal(c.target,78);assert.equal(c.weekday,60);
+ assert.equal(c.target,90);assert.equal(c.weekday,300);
  assert.deepEqual(db.courses[0],original);
  assert.throws(()=>launch(db,1,now,"no"));
  assert.throws(()=>reveal(c));
@@ -40,7 +40,7 @@ test("UEC assessment, diagnosis, no answer leakage, transfer and recovery",()=>{
  assert.equal(db.courses.length,2);
  assert(c.history.at(-1)!.text.includes("4h")===false);
  const next=receive(initial(),JSON.parse(JSON.stringify(transfer(db))));
- assert.deepEqual(next.courses[1]!.uec,{checked:[0],index:14,seen:[0]});
+ assert.deepEqual(next.courses[1]!.uec,{checked:[0],index:14,seen:[0],planVersion:2});
  assert.equal(next.courses[1]!.deadline,"2027-02-25");
  assert.throws(()=>launch(db,71,now,"no"));
  const bad=JSON.parse(JSON.stringify(transfer(db)));bad.book.lessons[1].course.uec.index=77;
@@ -50,8 +50,8 @@ test("international route includes Japanese practice and keeps previous work sep
  const db=initial();
  launch(db,undefined,now,"course");
  const c=db.courses[1]!;
- assert.match(c.goal,/Informatics 85, Japanese 80/);
- assert.match(c.history[0]!.text,/筆者/);
+ assert.match(c.goal,/Informatics 90, Japanese 90/);
+ assert.doesNotMatch(c.history[0]!.text,/筆者/);
  assert.doesNotMatch(JSON.stringify(program.rows),/English|17:50/);
  assert.equal(program.rows.filter(x=>x.partner.startsWith("日本語 ·")).length,8);
  for(const i of [59,67]){
@@ -65,8 +65,8 @@ test("international route includes Japanese practice and keeps previous work sep
  const next=receive(initial(),JSON.parse(JSON.stringify(transfer(db))));
  const migrated=next.courses[1]!;
  assert.equal(migrated.goal,program.goal);
- assert.equal(migrated.target,78);
- assert.deepEqual(migrated.uec,{index:59,checked:[0,14],seen:[14]});
+ assert.equal(migrated.target,90);
+ assert.deepEqual(migrated.uec,{index:59,checked:[0,14],seen:[14],planVersion:2});
  assert(migrated.history.some(m=>m.text==="old work"));
  assert.match(migrated.history.at(-1)!.text,/小論文/);
 });

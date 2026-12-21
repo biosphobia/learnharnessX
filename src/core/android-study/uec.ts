@@ -5,14 +5,17 @@ import data from "./uec.json" with {type:"json"};
 import {z} from "zod";
 export const program=data;
 const index=z.number().int().min(0).max(data.rows.length-1);
-export const progress=z.object({index,subjectFocus:subjectFocus.optional(),directive:directive.optional(),coverage:coverage.optional(),checked:z.array(index).max(71),seen:z.array(index).max(71),
+export const progress=z.object({
+ planVersion:z.number().int().min(1).max(2).optional(),
+ todayBudget:z.object({date:z.iso.date(),minutes:z.number().int().min(0).max(720)}).optional(),
+ index,subjectFocus:subjectFocus.optional(),directive:directive.optional(),coverage:coverage.optional(),checked:z.array(index).max(71),seen:z.array(index).max(71),
  oral:z.object({index,step:z.number().int().min(0).max(2)}).optional()
 }).refine(u=>(!u.oral&&!u.directive)||u.checked.includes(0))
   .refine(u=>!u.subjectFocus || !u.directive || permits(u.subjectFocus,u.directive.unit));
 export type UECProgress=z.infer<typeof progress>;
-export const challenge=(i:number)=>{
+export const challenge=(i:number,subject?:SubjectFocus)=>{
  const row=data.rows[i]!;
- return [`UEC · ${row.date} · ${row.title}`,row.question,row.partner,i===0?"Submit numbered steps with Check my work for Coach’s diagnosis. A photo is fine.":"Write your reasoning. Ask Coach for a first explanation if needed."].join("\n\n");
+ return [`UEC · ${row.date} · ${row.title}`,row.question,subject!=="J"&&row.partner.startsWith("日本語 ·")?"":row.partner,i===0?"Submit numbered steps with Check my work for Coach’s diagnosis. A photo is fine.":"Write your reasoning. Ask Coach for a first explanation if needed."].filter(Boolean).join("\n\n");
 };
 export function launch(db:Ledger,requested:unknown,at:number,id:string){
  const current=db.courses[db.active]!;
@@ -23,8 +26,8 @@ export function launch(db:Ledger,requested:unknown,at:number,id:string){
  if(exam&&exam.percent===undefined)throw Error("Finish the current exam first.");
  }
  if(existing<0){
- c.deadline="2027-02-25";c.target=78;c.weekday=60;c.weekend=60;
- c.uec={index:0,checked:[],seen:[]};
+ c.deadline="2027-02-25";c.target=90;c.weekday=300;c.weekend=300;
+ c.uec={index:0,checked:[],seen:[],planVersion:2};
  db.active=db.courses.push(c)-1;
  }else{
  db.active=existing;
@@ -43,7 +46,7 @@ export function launch(db:Ledger,requested:unknown,at:number,id:string){
  u.index=i;
  c.quiet=i===0&&!u.checked.includes(0);
  c.exercise={start:at,help:u.seen.includes(i),review:false,targets:[],method:"UEC "+(i+1)};
- c.history.push({speaker:"Coach",text:challenge(i),origin:"prompt",atMs:at,
+ c.history.push({speaker:"Coach",text:challenge(i,effectiveSubject(u)),origin:"prompt",atMs:at,
   activity:i===0?"UEC assessment":"UEC practice",studyTopics:[data.rows[i]!.title],
   timerMinutes:i===0&&c.quiet&&!activeTimer(c.timer)?25:undefined});
 }
@@ -69,13 +72,17 @@ export function guidance(c:Course, action:string, subject?:SubjectFocus){
  const diagnostic=!u.checked.includes(0);
  const reference=!choosing&&!u.directive&&u.index!==0;
  const parts=[
+  data.intensive,
+  "Use the current plan and remaining time over old calendar instructions. Treat dueForRetrieval as candidates for a short cold test. Choose by demonstrated errors and prerequisite value. A delayed pass alone does not establish the ability to solve a novel exam problem. If time today is zero, offer a stopping point and make the next task optional for the next sitting.",
   diagnostic || focus==="auto" ? data.coach :
    "UEC 電気通信大学 私費外国人留学生選抜 · 25 February 2027. "+subjectNotes[focus]+
    " Use plain English coaching, Japanese exam wording and short, logically justified Japanese exam answers. Separate language from conceptual errors. Check your solution first. Use blank lines between questions and show one equation per line. Respect deferred questions. Treat uncertain handwriting as a reason to clarify. Do not invent scores, source text or official rubrics.",
  ];
- if(diagnostic)parts.push("Initial assessment. Diagnose now on Check. Assess the numbered probes across all subjects. Leave skipped questions untested.");
- else if(reference)parts.push("This is an explicitly selected practice reference. Check submitted parts of this reference before returning to the selected subject. Do not assign its paired subject unless requested.\n"+challenge(u.index));
+ if(diagnostic)parts.push("Initial assessment. Diagnose now on Check. Assess only submitted work from the seven probes. Leave skipped questions untested. Ignore the Japanese language item on an older assessment unless explicitly requested.");
+ else if(reference)parts.push("This is an explicitly selected practice reference. Check submitted parts of this reference before returning to the selected subject. Do not assign its paired subject unless requested.\n"+challenge(u.index,focus));
  else if(!choosing)parts.push("The diagnostic is complete. Use the current task and most recent unresolved step. Do not restart the assessment.");
+ if(focus==="auto")parts.push("Only M, P and I units are eligible for new work in Mixed. Use a short cold test of Information I outside routine coding. Never initiate a Japanese language lesson.");
+ if(focus==="J")parts.push("The learner explicitly selected Japanese language practice.");
  if(focus!=="auto")parts.push(
   "Subject focus: "+subjects[focus]+". Keep the lesson in this subject even if the question mentions another field. A brief analogy is fine, then return to the same problem. Never rotate subjects, start another subject’s review or let past messages, files or deadlines change the subject. Only the subject picker changes it. Every new directive must use a "+focus+" unit from planning.syllabus."
  );
@@ -97,12 +104,19 @@ export function guidance(c:Course, action:string, subject?:SubjectFocus){
  return "\n"+parts.join("\n");
 }
 
-// Only migrate the built-in v1 goal. Preserve personal edits and all submitted work.
+// No history edits for the 390-point course. The original question and its
+// timestamp form part of an unsent Android draft's storage key.
 export function upgradeUEC(c:Course){
  const u=c.uec;
- if(!u||c.goal!=="UEC 前期 · 380+/500 · Math, Physics, Informatics, English")return;
- c.goal=data.goal;
- if(c.target===76)c.target=78;
+ if(!u)return;
+ const english=c.goal==="UEC 前期 · 380+/500 · Math, Physics, Informatics, English";
+ const earlier=c.goal==="UEC 私費外国人留学生選抜 · 390/500 · Math 150, Physics 75, Informatics 85, Japanese 80";
+ if(u.planVersion===2&&!english&&!earlier)return;
+ if(english||earlier)c.goal=data.goal;
+ if(c.weekday===60 && c.weekend===60)c.weekday=c.weekend=300;
+ c.target=90;
+ u.planVersion=2;
+ if(!english)return;
  const mocks=[59,67];
  const previous=u.checked.filter(i=>mocks.includes(i));
  if(previous.length){
