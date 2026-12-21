@@ -1,0 +1,145 @@
+name: Publish signed Coach Focus 0.9.13
+on:
+  push:
+    branches: [coach/publish-focus-0.9.13]
+    paths: [.github/workflows/publish-coach-focus.yml]
+
+permissions: {}
+
+concurrency:
+  group: publish-coach-focus-0.9.13
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    if: github.repository == 'biosphobia/learnharnessX' && github.ref == 'refs/heads/coach/publish-focus-0.9.13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      GH_REPO: biosphobia/learnharnessX
+      FILE: Coach-Focus-0.9.13-arm64.apk
+      TAG: coach-focus-0.9.13
+      SOURCE: 229b0202af22390e682e6b559c1e34eaf5d64beb
+      DIGEST: 8bff9fa9801f0e7aa7c052642fdaccb309bb3c4a5368775bd1ede21c26942832
+      IPAD: Coach-iPad-0.19-UEC.zip
+      IPAD_DIGEST: 40b298b157c3115f94a41218ceaea6c730043fff4ee9caafe8a9669ef88adbe1
+    steps:
+      # The staged objects contain the APK and iPad project. No checkout, signing
+      # key or learner data is needed. Keep binary files out of source history.
+      - name: Assemble the signed APK from staged Git objects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r oid; do
+            [[ "$oid" =~ ^[0-9a-f]{40}$ ]]
+            for attempt in 1 2 3; do
+              if gh api "repos/$GH_REPO/git/blobs/$oid" --jq .content | base64 -d > part && [[ "$(git hash-object part)" == "$oid" ]]; then
+                break
+              fi
+              sleep 3
+            done
+            test "$(git hash-object part)" = "$oid"
+            cat part >> "$FILE"
+          done <<'OBJECTS'
+          e578aed1a882070389dba3ceb47559957f56fb40
+          f5b685cbdf9a7c21d37ea195c2a0ad29fb6c5511
+          bfcf515d4408e5d844978431f700928dc94c5dcb
+          ff69b03629666f58333a9b8bcf5b0aada3d9463a
+          b1b7b66bcab646873b61d8ea767a46d9078137d8
+          1afc5ac078eb8f3320df820ad0f53a6ae6a1162e
+          fa84d406540096793170141d848240909e7b9dca
+          b634157ef250d30f1d88877ed4f394a470723c66
+          e11d31fbc0cffe52ef11b54a4513f50ca6243e1e
+          a91b5e5481f0eec4ab4e1dce6b60f9a268db9db5
+          c80c022a9297df8b4e9180f3ed8510dca8c6df1d
+          3a0d811111e8421a3f6107ecac2ddc4ef14b2ba5
+          d98fdd90d50359bdad471bf35e25913f4c61ba10
+          da8e8934bc64ac807cb50a27cf64d8743fd0f73e
+          ce1722d85a61416c526671916d0bb3bfbc192e3b
+          62daa4d0793dfc91901b32213b80d89f35b7d669
+          67452fa9bdd462ab93a1ad334800a68e9943eeee
+          86ff60ae41299e66c41e7b4a116c0cf9a774e201
+          9da2d9669234cb7061cfe4232bbfcbc7593211cd
+          6fb2f243c60c35ba58b172efe25c38b2856e68de
+          ec74c597d39f615608cd6aae523d163be1e08da0
+          9c5d3d23d34e5613d0a14f7b88cff36b2e5e9e99
+          1397cbabe253dfe027c26d3ffbbd506a37bacc4d
+          0e9ca370da718112fa691d4fdbb7092ee8fa3c89
+          a2aa4ab948c916726717d60d575aca907778b02b
+          045157b1b7d686d11770a316271cd04179b48061
+          3d444831387efc7b1f94121f7f072cfa7f32ec4f
+          369be12744b1b613fbae095a6241d508a1784ac2
+          a02e72cac0c4b1cc43c39865968ed208bb8a0f6d
+          17bb12fbfc623604546d373ad6c680413104aeb8
+          a421abb6e9d8f812687f25eae693cfcf7ee0e115
+          4a6a85de9b003530ce61d06943bdfccaad02817c
+          OBJECTS
+          test "$(stat -c %s "$FILE")" = 94563845
+          echo "$DIGEST  $FILE" | sha256sum -c -
+          gh api "repos/$GH_REPO/git/blobs/0b6ea90229ee6fdb46925d5af5945e65b579ad8f" --jq .content | base64 -d > "$IPAD"
+          echo "$IPAD_DIGEST  $IPAD" | sha256sum -c -
+          unzip -tq "$IPAD"
+      - name: Check Android install identity and signature
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$tools/apksigner" verify --min-sdk-version 26 --max-sdk-version 36 --verbose --print-certs "$FILE" | tee certs.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 1128b282e2a71fca574b76cf5e4c3eb0514cdd33715793b871b7f0df5b7a7c51' certs.txt
+          "$tools/aapt" dump badging "$FILE" > package.txt
+          grep -F "package: name='ai.learnharness.focus' versionCode='9013' versionName='0.9.13'" package.txt
+          grep -Fx "application-label:'Coach Focus'" package.txt
+          grep -Fx "native-code: 'arm64-v8a'" package.txt
+          "$tools/zipalign" -c -P 16 4 "$FILE"
+      - name: Publish the signed APK as a separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            cat > release.md <<'NOTES'
+          **Android** · Install Coach-Focus-0.9.13-arm64.apk over the existing Coach Focus app. Keep your installation and notebook. Use Sync for a private backup when possible. If Android shows a new app or a conflict, stop and check which app holds your work.
+
+          **iPad** · Back up your notebook. Extract Coach-iPad-0.19-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Use the latest notebook on both devices, syncing before you switch.
+
+          ### UEC study changes
+
+          - Resume your current lesson with the new 450/500 written goal. A new assessment uses seven questions. Existing attempts, ratings, timers and drafts are preserved.
+          - Change today's total without resetting your usual schedule. Plan on 150 hours across any number of study days from December 21, 2026. A full day starts with 180 minutes of math, 100 of physics and 20 of informatics.
+          - Japanese language practice is opt-in. Coach still asks for written reasoning in Japanese and gives English feedback. Expect changed conditions, unfamiliar multi-step problems and delayed retests.
+          - Separate first independent passes from later successful recall. These are learning indicators and do not predict an exam score.
+          NOTES
+            printf '\nSHA-256 `%s`\n' "$DIGEST" >> release.md
+            gh release create "$TAG" "$FILE" "$IPAD" --title "Coach Focus 0.9.13 and iPad 0.19 · UEC 450" --notes-file release.md --prerelease --latest=false --target "$SOURCE"
+          fi
+          gh release view "$TAG" --json url,isPrerelease,assets --jq '{url,isPrerelease,assets:[.assets[]|{name,size,url}]}'
+      - name: Verify the public phone download without sign-in
+        shell: bash
+        run: |
+          set -euo pipefail
+          link="https://github.com/$GH_REPO/releases/download/$TAG/$FILE"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 4 -o download.apk "$link"
+          echo "$DIGEST  download.apk" | sha256sum -c -
+          cmp "$FILE" download.apk
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 4 -o ipad.zip "https://github.com/$GH_REPO/releases/download/$TAG/$IPAD"
+          echo "$IPAD_DIGEST  ipad.zip" | sha256sum -c -
+          cmp "$IPAD" ipad.zip
+          echo "Verified $link"
+          echo "[$FILE]($link)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the verified APK if release publication fails
+        if: failure() && steps.check.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: Coach-Focus-0.9.13-arm64.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
