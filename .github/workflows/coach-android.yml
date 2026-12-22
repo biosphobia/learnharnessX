@@ -75,7 +75,7 @@ jobs:
       - name: Check shared figure engine and study behavior
         run: |
           node scripts/android/coach-figures.mjs --check
-          node --import tsx --test --test-concurrency=3 tests/coach-ci.test.mjs tests/android-account.test.cjs tests/{android-coach-request,android-responses,android-effort}.test.ts tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,subject-focus,uec-intensive,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,study-progress,study-session,timer-offers,mock-batches,practice-draft}.test.ts
+          node --import tsx --test --test-concurrency=3 tests/coach-ci.test.mjs tests/android-account.test.cjs tests/{android-coach-request,android-responses,android-effort}.test.ts tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,quick-checks,subject-focus,uec-intensive,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,study-progress,study-session,timer-offers,mock-batches,practice-draft}.test.ts
           python3 curriculum/test_syllabus.py
       - name: Build the embedded study server
         run: |

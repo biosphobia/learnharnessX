@@ -230,18 +230,59 @@ struct CoachExcerpt:View {
     }
 }
 
+struct QuickCheckRows:View {
+    @ObservedObject var s:Session
+    let check:QuickCheck
+    let onPick:()->Void
+
+    var body:some View {
+        let draft = s.lesson.thoughts
+        let selected = check.selected(in:draft)
+        VStack(alignment:.leading,spacing:7) {
+            Text("Choose one, then tap Check.").font(.subheadline).foregroundStyle(DeskTheme.muted)
+            ForEach(check.answers,id:\.self) { answer in
+                let chosen = answer == selected
+                Button {
+                    guard !s.busy, s.lesson.pick(answer,for:check.entryID) else { return }
+                    onPick()
+                } label: {
+                    HStack(spacing:10) {
+                        Text(verbatim:String(answer.prefix(1))).font(.subheadline.bold())
+                            .foregroundStyle(DeskTheme.accent).frame(width:26,height:26)
+                            .background(DeskTheme.accent.opacity(0.12),in:Circle())
+                        Text(verbatim:answer == "?" ? "Not sure" : String(answer.dropFirst(3)))
+                            .foregroundStyle(DeskTheme.text).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                        if chosen { Image(systemName:"checkmark").foregroundStyle(DeskTheme.accent) }
+                    }
+                    .padding(.horizontal,10).padding(.vertical,6).frame(minHeight:44)
+                    .background(chosen ? DeskTheme.accent.opacity(0.12) : DeskTheme.raised,in:RoundedRectangle(cornerRadius:12))
+                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(chosen ? DeskTheme.accent : DeskTheme.line))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                .disabled(s.busy || check.toggling(answer,in:draft).utf16.count > 20_000)
+            }
+        }
+    }
+}
+
 struct CoachReader:View {
     @ObservedObject var s:Session
     @Environment(\.dismiss) var dismiss
 
     var body:some View {
-        let text = s.streaming.isEmpty ? (s.lesson.entries.last(where:{$0.coach})?.text ?? "") : s.streaming
+        let quick = s.streaming.isEmpty ? s.lesson.quickCheck : nil
+        let text = s.streaming.isEmpty ? (quick?.body ?? s.lesson.entries.last(where:{$0.coach})?.text ?? "") : s.streaming
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     if s.course.timer?.active == nil { PromptTimerOffer(s:s) }
                     else { TimerStrip(s:s) }
                     CoachText(text).padding(18).deskSurface()
+                    if let quick { QuickCheckRows(s:s,check:quick) { dismiss() } }
                 }.frame(maxWidth:720,alignment:.leading).padding(24)
             }
             .background(slate)

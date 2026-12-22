@@ -1,4 +1,5 @@
 import { figureRules } from "./figure-rules.ts";
+import { activeQuickCheck, withQuickCheck } from "./quick-checks.ts";
 import {pages,pageRefs,imageRules} from "./photos.ts";
 import {timerContext,timingRules,maySuggest,offerInstruction,suggestion} from "./stopwatch.ts";
 import {confidenceValues} from "./confidence.ts";
@@ -76,6 +77,14 @@ export const requestSchema = z.object({
 }).refine(r => r.subjectFocus === undefined || r.action === "Continue");
 export type RequestData = z.infer<typeof requestSchema>;
 
+// A completed diagnostic can lead directly to a quick first lesson. Never
+// replace the assessment itself, quiet practice or a timed/oral exam.
+function canOfferChoices(c: Course, action: RequestData["action"]) {
+	if (c.uec?.oral || (c.quiet && !(c.uec && !c.uec.checked.includes(0) && action === "Check my work"))) return false;
+	return action === "Check my work" || action === "Continue" || action === "Ask" ||
+		(!c.uec && (action === "Begin" || action === "Extra review"));
+}
+
 // A newly selected subject starts with its own evidence. Older conversations
 // can lack focus markers, so use the active task as a second boundary.
 function recentTurns(c: Course, scope: SubjectFocus, switching: boolean) {
@@ -110,6 +119,7 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 	const u = !mock && !mark ? c.uec : undefined;
 	const subject = u ? r.subjectFocus ?? effectiveSubject(u) : "auto";
 	const switching = !!u && choosing && (subject !== effectiveSubject(u) || !!r.subjectFocus);
+	const quick = checking || r.action === "Ask" || r.action === "Hint" ? activeQuickCheck(c) : undefined;
 	const mixed = u && (!u.checked.includes(0) || (!choosing && !u.directive && u.index !== 0));
 	const explicitJapanese = u && !choosing && ((!u.directive && (u.index===59||u.index===67)) || u.directive?.unit.startsWith("J"));
  const scope = explicitJapanese ? "J" : mixed ? "auto" : mock&&c.uec?effectiveSubject(c.uec):subject;
@@ -207,6 +217,7 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
 					next: c.uec ? undefined : p.next.slice(0, 5).map((s) => s.name),
 					planning: u && (choosing || checking || r.action==="Ask") ? routeContext(db,now,choosing,subject,scope) : undefined,
 					currentTask: switching ? undefined : u?.directive?.task,
+					quickCheck: quick && { question: u?.directive?.task ?? quick.body, choices: quick.options },
 					dueCandidates: u && (choosing || checking) ? p.due.filter(id=>c.route.includes(id) && inScope(id)).slice(0,10).map(id=>db.skills[id]!.name) : undefined,
 					recentEvidence: u && (choosing || checking) ? c.route.filter(inScope).flatMap(id=>db.skills[id]?.attempts.slice(-2)??[])
 						.sort((a,b)=>b.at-a.at).slice(0,12) : undefined,
@@ -236,7 +247,8 @@ export function prepare(db: Ledger, r: RequestData, now: number) {
  const suggestTimer = maySuggest(c, u && checking ? "Continue" : r.action);
  return { system:system+drawings+(mock||mark ?
   (c.uec ? "\n"+program.intensive+(mock?"\nCreate a timed exam for "+(scope==="auto"?"math, physics and informatics":({M:"math",P:"physics",I:"informatics",J:"Japanese (explicitly chosen)"}[scope]))+". Include unfamiliar multi-step reasoning and justify-why questions. When a reserved paper is explicitly supplied, use that paper as given.":"\nMark the paper as written. Give partial credit only for justified work. Do not append lessons or directives."):"")
-  :guidance(c,r.action,subject))+(suggestTimer?offerInstruction:""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
+  :guidance(c,r.action,subject))+(suggestTimer?offerInstruction:"")+
+  (canOfferChoices(c,r.action) ? "\n"+program.quickChecks : ""), text: JSON.stringify({...data, stopwatch:timerContext(c,now)}), images, ids };
 }
 function readReply(raw: string) {
     return JSON.parse(
@@ -362,22 +374,34 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 	const proposal = u && (checking || (r.action === "Ask" && data.redirect === true))
 		? directive.safeParse(data.directive).data : undefined;
 	const next = proposal && canAssign(focus, proposal.unit) ? proposal : undefined;
+	const attachChoices = canOfferChoices(c, r.action) && (!u || !!next);
+	const quick = checking ? activeQuickCheck(c) : undefined;
  let studyTopics:string[]|undefined;
 	if (["Map prerequisites", "Begin"].includes(r.action) && !l.topics?.length)
 		throw Error("Coach did not return a map. Retry.");
 	if (l.topics?.length && ["Map prerequisites", "Begin", "Continue", "Check my work"].includes(r.action))
 		mapTopics(db, c, l.topics);
 	if (checking) {
+		// Recognition may uncover a gap, but a guess can neither certify a
+		// skill nor lower a previous independent pass. Keep the turn and time.
+		const unsure = /^[?？]$/.test(r.answer.trim());
+		const checks = quick
+			? (l.checks ?? []).filter(x => !unsure && x.result === "miss").map(x => ({...x, dimensions:["recognition"]}))
+			: l.checks ?? [];
+		const outcomes = quick && Array.isArray(data.unitChecks)
+			? data.unitChecks.filter((x:unknown) => !unsure && (x as {result?:unknown} | null)?.result === "miss")
+			: data.unitChecks;
 		if(c.uec){
+   if (quick && c.uec.directive) studyTopics = [units.get(c.uec.directive.unit)!.title];
    const mixed = !c.uec.checked.includes(0) || (!c.uec.directive && c.uec.index !== 0);
    const explicitJ = (!c.uec.directive && [59,67].includes(c.uec.index)) || c.uec.directive?.unit.startsWith("J");
    if(!c.uec.directive&&!c.uec.checked.includes(c.uec.index))c.uec.checked.push(c.uec.index);
    if(r.photos?.length||r.photo||/[^\s?？0-9.,、。)）]/.test(r.answer)||!/[?？]/.test(r.answer)){
-    const recorded=recordUnits(c.uec,data.unitChecks,!!c.exercise?.help,at,explicitJ?"J":mixed?"auto":focus);
+    const recorded=recordUnits(c.uec,outcomes,!!c.exercise?.help,at,explicitJ?"J":mixed?"auto":focus);
     if(recorded?.size)studyTopics=Array.from(recorded,id=>units.get(id)!.title);
    }
   }
-  assess(db, c, l.checks ?? [], at, r.confidence);
+  assess(db, c, checks, at, r.confidence);
 		c.exercise = { start: now, help: false, review: false, targets: [], method: l.method ?? "Check" };
 		c.quiet = false;
 	} else if (["Ask", "Hint", "Compare solutions"].includes(r.action)) {
@@ -389,7 +413,8 @@ export function applyReply(db: Ledger, r: RequestData, ids: string[], raw: strin
 	}
  // Start the next exercise only after attributing work and help to the old one.
 	if (next) assign(c, next, now);
-	const text = next && !l.message.includes(next.task) ? l.message + "\n\n" + next.task : l.message;
+	const body = next && !l.message.includes(next.task) ? l.message + "\n\n" + next.task : l.message;
+	const text = attachChoices ? withQuickCheck(body, data.choices) : body;
 	const timerMinutes = next && checking
 		? suggestion(c,"Continue",data.timerMinutes,next.minutes)
 		: suggestion(c,r.action,data.timerMinutes);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withQuickCheck } from "./quick-checks.ts";
 import {key} from "./engine.ts";
 import {duration,suggestion} from "./stopwatch.ts";
 import type { Ledger, Course } from "./engine.ts";
@@ -208,7 +209,7 @@ export function assign(c:Course, next:z.infer<typeof directive>, now:number) {
 export function choose(c:Course,raw:unknown,now:number,requestedAt=now,subject?:SubjectFocus) {
  const u=c.uec!;
  if(!u.checked.includes(0)||c.quiet||u.oral)throw Error("Finish the current independent attempt first.");
- const {directive:next,timerMinutes}=z.object({directive,timerMinutes:z.unknown().optional()}).parse(raw);
+ const {directive:next,timerMinutes,choices}=z.object({directive,timerMinutes:z.unknown().optional(),choices:z.unknown().optional()}).parse(raw);
  const focus=subject??effectiveSubject(u);
  if(!canAssign(focus,next.unit))throw Error("Coach returned a task for a different subject. Retry the switch.");
  // Commit the switch only after validation, leaving the previous task usable on failure.
@@ -217,7 +218,7 @@ export function choose(c:Course,raw:unknown,now:number,requestedAt=now,subject?:
  const activity=focusActivity(focus);
  c.history.push(
   {speaker:"You",origin:"action",atMs:requestedAt,activity,text:activity},
-  {speaker:"Coach",origin:"coach",atMs:now,activity,text:next.task,studyTopics:[units.get(next.unit)!.title],
+  {speaker:"Coach",origin:"coach",atMs:now,activity,text:withQuickCheck(next.task,choices),studyTopics:[units.get(next.unit)!.title],
    timerMinutes:suggestion(c,"Continue",timerMinutes,next.minutes)}
  );
 }

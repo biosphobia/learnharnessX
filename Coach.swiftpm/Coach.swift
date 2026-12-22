@@ -309,19 +309,23 @@ struct Desk:View {
                     Text(r.step == 0 && s.lesson.exercise?.review == true ? "Answer the new 再挑戦 prompt in Japanese. Open History for the full text." : "Speak in Japanese. Stop the mic and review your words before Check.").font(.caption)
                 }
                 let last = s.lesson.entries.last(where:{$0.coach})
+                let quick = s.lesson.quickCheck
                 if s.streaming.isEmpty {
-                    CoachExcerpt(value:last?.text ?? "Set a goal above. Sketch freely, then tap Check when you want feedback.",
+                    CoachExcerpt(value:quick?.body ?? last?.text ?? "Set a goal above. Sketch freely, then tap Check when you want feedback.",
                                  diagnostic:s.course.uec?.diagnostic == true,fullHeight:side,index:$diagnosticQuestion) {
                         editing = nil
                         panel = .reader
                     }.id(last?.id)
                     PromptTimerOffer(s:s)
+                    if let quick {
+                        QuickCheckRows(s:s,check:quick) { editing = nil }
+                    }
                 } else {
                     ScrollView {
                         CoachText(s.streaming)
                     }.defaultScrollAnchor(.bottom).frame(maxHeight:142)
                 }
-                if s.streaming.isEmpty, let u = s.course.uec, u.oral == nil,
+                if s.streaming.isEmpty, quick == nil, let u = s.course.uec, u.oral == nil,
                    let task = u.directive?.task, last?.text.contains(task) != true {
                     DisclosureGroup("Current question") { CoachText(task) }.font(.subheadline)
                 }

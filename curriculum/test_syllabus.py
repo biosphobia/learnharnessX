@@ -21,6 +21,7 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(self.plan['adaptive']+'\n'+self.plan['unitCheck'], (ROOT/'curriculum/adaptive.txt').read_text())
         self.assertEqual(self.plan['coach'], (ROOT/'curriculum/coach.txt').read_text())
         self.assertEqual(self.plan['intensive'], (ROOT/'curriculum/intensive.txt').read_text())
+        self.assertEqual(self.plan['quickChecks'], (ROOT/'curriculum/quick-checks.txt').read_text())
         source = []
         for line in (ROOT/'curriculum/syllabus.tsv').read_text().splitlines():
             code, title, needs, minutes, row = line.split('|')

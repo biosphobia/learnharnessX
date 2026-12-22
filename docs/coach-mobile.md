@@ -16,7 +16,7 @@ Android uses the reasoning levels shared by the bundled model and the account ca
 
 ## UEC 私費外国人留学生選抜 · 25 February 2027
 
-Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Update both clients before the next handoff. Use Android 0.9.13 and iPad 0.19 together. If Coach Focus holds your notebook, install the Focus APK over that copy and resume the same course.
+Back up the notebook first. Start on one device only. Use Sync to export and import it on the other before switching. Update both clients before the next handoff. Use Android 0.9.14 and iPad 0.20 together. If Coach Focus holds your notebook, install the Focus APK over that copy and resume the same course.
 
 The written goal is **450/500**. Aim for 180/200 in math and 90/100 each in physics, informatics and Japanese. If Japanese and informatics total 180, you need 270 out of 300 in math and physics. There is no buffer in that split. Use marks from unseen, timed papers to check whether you need to aim higher in a stronger subject.
 
@@ -99,8 +99,8 @@ The review clock starts with a 30-minute delay after a gap, four hours after par
 
 ## First session
 
-- On iPad, unzip Coach-iPad-0.19-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
-- On Android, export a private backup first. Use the matching signed ARM64 APK for the app that holds your work. Focus updates Focus. Study updates Study. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.13. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
+- On iPad, unzip Coach-iPad-0.20-UEC.zip in Files and open Coach.swiftpm in Swift Playgrounds. Keep the old project and its notebook backup until you verify your data. The bundle identifier is unchanged.
+- On Android, export a private backup first. Use the matching signed ARM64 APK for the app that holds your work. Focus updates Focus. Study updates Study. Keep the existing app and its data if Android reports a conflict. The header should read Coach 0.9.14. Study opens directly on launch. The earlier setup screen can still appear if you choose All LearnHarness sessions. Choose **Plan → ChatGPT → Connect**. Return to Plan after signing in and verify the model selection. For a new phone installation, import your notebook **before saving a different plan**. Reconnect accounts separately on each device.
 - Older LearnHarness sessions are sandboxed. Export the wanted sessions as Markdown from the original app. Import those first on the iPad under **Settings → LearnHarnessX transfer**. They supply discussion history. Markdown cannot recreate missing dates, private graph state or time logs. Keep the original installation.
 
 ### If Android refuses the install
@@ -113,7 +113,7 @@ For maintainers, the optional `--focus` flag on the standalone repack command be
 
 ### If Check my work fails
 
-Keep the draft. In Android 0.9.13, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.
+Keep the draft. In Android 0.9.14, **Plan → Test Coach** checks the saved model with one short text request. It uses your ChatGPT allowance and sends no lesson or photos. It leaves the notebook, timer and draft alone. A successful text check confirms the model can reply to text. If a photo is rejected, check the page previews and the selected model’s image support. For a service or rate limit error, wait before retrying. Share only the short error message for troubleshooting.
 
 Coach Study and Coach Preview have separate storage. Keep Preview installed if it has unfinished work. An unsent Android answer stays in the source app and blocks Sync. If possible, finish that answer there, then use Sync to import the notebook into Study before making separate progress. For a first assessment with no earlier work to transfer, keep Preview as a backup and reattach the original photos and answer in Study. Sign in again in the receiving app.
 
@@ -139,6 +139,14 @@ Coach separates questions from instructions, groups the starting assessment by s
 3. For optional timing, open **Study timer** in Today or Exam on Android, or tap the iPad stopwatch. Choose **Start timer**. Tap **Mark Q1** as soon as you finish the first question. Enter a custom name before marking if you skip ahead. Each mark records the time since the last mark and the total elapsed time.
 4. **Pause** for breaks, **Resume** to continue and **Finish** to save the completed session. Opening history shows dated sessions and individual marks. The timer keeps running across app restarts and notebook transfers. Pause it before a handoff to exclude the transfer time. Use one device at a time. This stopwatch does not add to automatic study minutes or pause an exam.
 5. Coach receives timing totals and a summary of the last three sessions with up to twelve recent marks each during coaching. Marking a question itself makes no model request. A long split is a reason to ask about your approach, never proof of a gap.
+
+## Quick checks
+
+Coach can offer two to five choices for a short prediction, calculation, sign, unit or code trace. Ask “Give me a multiple-choice check on slope” to request one. In a UEC lesson, Coach stays in the selected subject. The initial assessment, independent problems, timed papers and whiteboard exams keep their full-answer format.
+
+Tap one option or **Not sure**, then **Check my work** on Android or **Check** on iPad. You can change the selection or tap it again to clear it. Your note and attached pages stay with the draft. On Android, expand **Add a note, question or photo** for optional work. Each choice uses the usual Coach request only when you submit. A hint or side question is a separate request.
+
+The question and options travel with the notebook. Older turns stay readable. A pick alone cannot award a syllabus pass, extend a review interval or establish independent mastery. Coach can record a specific mistake for repair. An unqualified **Not sure** leaves the skill unassessed. Expect fresh open-ended questions when a method or explanation matters.
 
 ## Optional pacing in a prompt
 
@@ -206,7 +214,7 @@ node scripts/android/build-payload.mjs
 (cd android && ./gradlew -PcoachStandalone :app:assembleArm64Release)
 ```
 
-The 0.9.13 APK reuses the 0.9.12 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.12-arm64.apk unsigned.apk` with the exact 0.9.12 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Study-0.9.13-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
+The 0.9.14 APK reuses the 0.9.12 ARM64 native shell and updates the server payload, document-start bridge and package version. After building the payload, use `python3 scripts/android/repack-coach.py ../Coach-Study-0.9.12-arm64.apk unsigned.apk --focus` with the exact 0.9.12 input outside the source tree. Run Android build tools `zipalign -P 16 4 unsigned.apk aligned.apk` then `apksigner sign --ks /private/coach.p12 --v3-signing-enabled true --out Coach-Focus-0.9.14-arm64.apk aligned.apk`. Keep private signing material outside the repository. Gradle with `-PcoachStandalone` reads the Coach version. Without the flag it builds the original project. To refresh the shared plugin generator and sample after editing Swift sources, run `node scripts/android/study-tools.mjs` before building Next.
 
 The regular Android release remains a separate app. Do not submit the standalone APK to its update feed. This update preserves the existing ARM64 runtime.
 
@@ -215,7 +223,7 @@ The figure layout and math parser in src/core/android-study are shared between p
 ## Regression tests
 
 ```sh
-node --import tsx --test tests/android-account.test.cjs tests/{android-coach-request,android-responses,android-effort}.test.ts tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
+node --import tsx --test tests/android-account.test.cjs tests/{android-coach-request,android-responses,android-effort}.test.ts tests/study-coach-panel.test.tsx tests/{coach-figure,graph-formula,coach-directed,quick-checks,oral,uec,adaptive-effort,study-tools,android-study,android-host-access,plugin-inference,web-subscriptions,plugin-document-proxy}.test.ts
 bash tests/handoff/run.sh
 python3 curriculum/test_syllabus.py
 ```

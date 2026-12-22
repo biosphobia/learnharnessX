@@ -149,6 +149,66 @@ struct SuggestedMinutes: Decodable {
         value = raw.flatMap { (1...180).contains($0) ? $0 : nil }
     }
 }
+
+// Keep the options in the conversation, so older notebooks and both devices
+// can read the complete question. No answer key is stored or sent to the UI.
+struct QuickOptions: Decodable {
+    static let marker = "\n\nQuick check\n"
+    static let letters = ["A", "B", "C", "D", "E"]
+    let lines:[String]?
+
+    private static func format(_ values:[String]) -> [String]? {
+        guard (2...5).contains(values.count) else { return nil }
+        let options = values.map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+        var seen:Set<String> = ["?", "？", "not sure"]
+        for text in options {
+            let normalized = text.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
+            guard !text.isEmpty, text.utf16.count <= 180,
+                  !text.unicodeScalars.contains(where: { $0.value < 32 || [127,8232,8233].contains($0.value) }),
+                  seen.insert(normalized).inserted else { return nil }
+        }
+        return options.enumerated().map { "\(letters[$0.offset])) \($0.element)" }
+    }
+
+    init(from decoder:Decoder) throws {
+        // Invalid optional content must not destroy the feedback or next step.
+        lines = (try? decoder.singleValueContainer().decode([String].self)).flatMap(Self.format)
+    }
+
+    func appending(to text:String) -> String {
+        guard let lines, !text.contains(Self.marker) else { return text }
+        return text + Self.marker + lines.joined(separator:"\n")
+    }
+
+    static func parse(_ entry:Entry) -> QuickCheck? {
+        guard entry.coach, entry.origin == "coach", let marker = entry.text.range(of:Self.marker) else { return nil }
+        let body = String(entry.text[..<marker.lowerBound])
+        let lines = entry.text[marker.upperBound...].components(separatedBy:"\n")
+        guard !body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              format(lines.map { String($0.dropFirst(3)) }) == lines else { return nil }
+        return QuickCheck(entryID:entry.id,body:body,lines:lines)
+    }
+}
+
+struct QuickCheck {
+    let entryID:UUID
+    let body:String
+    let lines:[String]
+    var answers:[String] { lines + ["?"] }
+
+    // The first line holds the choice. All learner-authored notes stay below it.
+    func selected(in draft:String) -> String? {
+        let first = String(draft.prefix(while: { $0 != "\n" }))
+        return answers.contains(first) ? first : nil
+    }
+    func toggling(_ answer:String, in draft:String) -> String {
+        let old = selected(in:draft)
+        let notes = old.map { String(draft.dropFirst($0.count+1)) } ?? draft
+        if old == answer { return notes }
+        return notes.isEmpty ? answer : answer + "\n" + notes
+    }
+}
+
 struct Reply: Decodable {
     var message: String
     var ready: Bool?
@@ -168,6 +228,7 @@ struct Reply: Decodable {
     var pluginWhy:String?
     var pluginIndex:Int?
     var timerMinutes: SuggestedMinutes?
+    var choices:QuickOptions?
 }
 enum Action: String {
     case diagnose = "Map prerequisites", daily = "Continue studying", explainBack = "Teach Coach", contrast = "Find a counterexample", compare = "Compare solutions", independent = "Independent problem"
@@ -175,6 +236,49 @@ enum Action: String {
     var passive: Bool { self == .observe || self == .voice }
 }
 extension Lesson {
+    func allowsQuickCheck(_ action:Action) -> Bool {
+        guard course?.uec?.oral == nil, course?.exams.last.map({ $0.percent == nil }) != true else { return false }
+        // A diagnosis may end with a separate first lesson. The diagnosis itself stays written.
+        if course?.uec?.diagnostic == true { return action == .answer }
+        guard course?.quiet != true else { return false }
+        if course?.uec != nil { return action == .answer || action == .ask }
+        return [.start,.daily,.next,.resume,.review,.answer,.ask].contains(action)
+    }
+
+    var quickCheck:QuickCheck? { course?.quiet == true ? nil : openQuickCheck }
+
+    // Toggling independent mode hides the controls. It cannot turn a choice
+    // already seen by the learner into independent evidence.
+    var openQuickCheck:QuickCheck? {
+        guard let latest = entries.last, latest.coach, exercise != nil,
+              course?.uec?.oral == nil, course?.uec?.diagnostic != true,
+              course?.exams.last.map({ $0.percent == nil }) != true else { return nil }
+        // A hint, spoken detour or board observation does not replace the question.
+        for entry in entries.reversed() where entry.coach {
+            guard entry.origin == "coach" else { return nil }
+            if let check = QuickOptions.parse(entry) {
+                if let u = course?.uec {
+                    guard let task = u.directive?.task, check.body.contains(task) else { return nil }
+                }
+                if latest.id == entry.id { return check }
+                let stem = course?.uec?.directive?.task ?? check.body
+                let body = latest.text.contains(stem) ? latest.text : latest.text + "\n\n" + stem
+                return QuickCheck(entryID:entry.id,body:body,lines:check.lines)
+            }
+            guard ["Hint","Small hint","Ask","Side question","Observe","Think aloud","Compare solutions"].contains(entry.activity ?? "") else { return nil }
+        }
+        return nil
+    }
+
+    @discardableResult mutating func pick(_ answer:String, for entryID:UUID) -> Bool {
+        guard let check = quickCheck, check.entryID == entryID,
+              check.answers.contains(answer) else { return false }
+        let draft = check.toggling(answer,in:thoughts)
+        guard draft.utf16.count <= 20_000 else { return false }
+        thoughts = draft
+        return true
+    }
+
     func allowsTimerOffer(_ action: Action) -> Bool {
         [.start, .daily, .next, .independent, .contrast, .explainBack, .review].contains(action)
             && course?.timer?.active == nil && course?.uec?.oral == nil

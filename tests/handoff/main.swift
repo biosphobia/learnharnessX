@@ -127,6 +127,10 @@ if CommandLine.arguments[2] == "send" {
     adaptive.upgradeUEC()
     precondition(adaptive.course!.settings.weekday == 60 && adaptive.course!.settings.weekend == 60)
     b.lessons.append(adaptive)
+    b.lessons[0].goal = "Learn powers"
+    let quiz = try JSONDecoder().decode(Reply.self,from:Data(#"{"message":"2³ = ?","choices":["6","8","9"]}"#.utf8))
+    b.accept(quiz,action:.daily,targets:[])
+    precondition(b.lessons[0].quickCheck?.lines == ["A) 6","B) 8","C) 9"])
     b.active = 1
     b.upgradeLearning()
     let start = Date(timeIntervalSince1970:1797285123.25)
@@ -193,7 +197,9 @@ if CommandLine.arguments[2] == "send" {
     precondition(adaptive.entries.last?.studyTopics?.first == adaptive.course?.uec?.directive?.topic?.title)
     precondition(b.lessons[1].course?.timer?.active?.targetMinutes == 8)
     precondition(adaptive.entries.last?.text.contains("plot 2*x") == true)
-    precondition(adaptive.entries.last?.text == adaptive.course!.uec!.directive?.task)
+    precondition(adaptive.quickCheck?.body == adaptive.course!.uec!.directive?.task)
+    precondition(adaptive.quickCheck?.lines == ["A) 1 m/s²","B) 2 m/s²","C) 4 m/s²"])
+    precondition(b.lessons[0].quickCheck?.body == "2³ = ?")
     precondition(adaptive.course!.uec!.directive?.unit == "P2")
     precondition(adaptive.course!.uec!.subjectFocus == "P")
     precondition(adaptive.entries.contains { $0.text == "Earlier algebra prompt" })

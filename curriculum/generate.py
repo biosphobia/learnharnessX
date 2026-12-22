@@ -30,6 +30,7 @@ for line in (root/'syllabus.tsv').read_text().splitlines():
 adaptive=(root/'adaptive.txt').read_text()
 choose,check=adaptive.split('\nCHECK:')
 config = dict(
+    quickChecks=(root/'quick-checks.txt').read_text(),
     syllabus=syllabus, adaptive=choose, unitCheck='CHECK:'+check, oral=oral,
     examiner=(root/'examiner.txt').read_text(), title='UEC 2027 · 私費外国人留学生選抜',
     goal='UEC 私費外国人留学生選抜 · 450/500 · Math 180, Physics 90, Informatics 90, Japanese 90',
@@ -57,7 +58,7 @@ struct SyllabusUnit:Decodable {
 }
 struct UECPlan:Decodable {
     let syllabus:[SyllabusUnit]
-    let adaptive,unitCheck:String
+    let adaptive,unitCheck,quickChecks:String
     let oral:[OralTask]
     let examiner:String
     let title,goal,coach,budget,intensive:String

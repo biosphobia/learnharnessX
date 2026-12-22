@@ -12,6 +12,8 @@ swiftc -parse-as-library Coach.swiftpm/{Stream,CoachFigure,CoachFigureEngine}.sw
 sources=(Coach.swiftpm/{Study,StudyTimer,Stream,Learning,Assessments,Exchange,Handoff,PluginCore,Starter,UEC,UECData}.swift)
 swiftc -parse-as-library "${sources[@]}" tests/handoff/offers.swift -o "$D/offers"
 "$D/offers"
+swiftc -parse-as-library "${sources[@]}" tests/handoff/quick-checks.swift -o "$D/quick-checks"
+"$D/quick-checks"
 swiftc -parse-as-library "${sources[@]}" Coach.swiftpm/StudyProgress.swift tests/handoff/progress.swift -o "$D/progress"
 "$D/progress"
 swiftc -parse-as-library "${sources[@]}" tests/handoff/photos.swift -o "$D/photos"

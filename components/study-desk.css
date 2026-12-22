@@ -184,6 +184,24 @@
 .study .answer-card .submit-row{gap:8px}
 .study .answer-card .submit-row>button{padding:12px 9px;min-height:48px}
 .study .answer-card .submit-row button.go{flex-grow:2}
+.study .quick-check{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.study .quick-check button{
+ display:grid;grid-template-columns:auto minmax(0,1fr) 18px;align-items:center;gap:10px;
+ text-align:left;line-height:1.45;font-size:16px;font-weight:500;min-height:48px;padding:9px 12px;
+ background:#0e1d24;border-color:#314952
+}
+.study .quick-check .choice-letter{
+ display:grid;place-items:center;width:26px;height:26px;border-radius:8px;
+ background:#203942;color:#b9d9de;font-size:14px;font-weight:650
+}
+.study .quick-check .choice-text{min-width:0;overflow-wrap:anywhere}
+.study .quick-check .katex{display:inline-block;max-width:100%;overflow-x:auto;vertical-align:middle;padding:.12em 0}
+.study .quick-check button:last-child{font-size:14px;color:var(--muted);background:none;border-color:var(--line)}
+.study .quick-check button[aria-pressed=true]{background:#173d3b;color:#ecfffb;border-color:var(--accent)}
+.study .quick-check [aria-pressed=true] .choice-letter{background:var(--accent);color:#072b26}
+.study .quick-check svg{color:var(--accent)}
+.study details.quick-notes{margin:3px 0 0;padding:0;background:none;border:0}
+.study .quick-notes summary{font-weight:540;color:#c5d8de}
 @media(max-width:350px){
  .study .answer-card{padding-inline:11px}
  .study .reply-tools .photo-head{gap:6px}

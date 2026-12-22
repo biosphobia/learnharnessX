@@ -1,3 +1,4 @@
+import {activeQuickCheck} from "../../src/core/android-study/quick-checks.ts";
 import {changeTimer} from "../../src/core/android-study/stopwatch.ts";
 import {pace,recordUnits} from "../../src/core/android-study/adaptive.ts";
 import {program} from "../../src/core/android-study/uec.ts";
@@ -9,7 +10,8 @@ import { saveStudy,readStudy } from "../../src/store/android-study.ts";
 import { practiceKey } from "../../src/store/practice-draft.ts";
 import { transfer,receive } from "../../src/server/study-transfer.ts";
 const d=process.env.LH_DATA_DIR;
-const motion="速度を説明してください。\n```visual\ngraph 速度\nrange 0 4 0 10\naxes t (s) | v (m/s)\nplot 2*x\n```";
+const acceleration=["1 m/s²","2 m/s²","4 m/s²"];
+const motion="加速度の大きさは？\n```visual\ngraph 速度\nrange 0 4 0 10\naxes t (s) | v (m/s)\nplot 2*x\n```";
 const load=name=>JSON.parse(fs.readFileSync(d+"/"+name+".json","utf8"));
 const legacy=["Unrated","Low","Medium","High","Guessing","Unsure","Confident"];
 const scale=["1","2","3","4","5"];
@@ -45,7 +47,8 @@ if(process.argv[2]==="again"){
  assert.deepEqual(next.courses[2].uec.oral,{index:0,step:1});
  assert.equal(next.courses[3].uec.directive.unit,"P2");
  assert.equal(next.courses[3].uec.directive.task,motion);
- assert.equal(next.courses[3].history.at(-1).text,motion);
+ assert.deepEqual(activeQuickCheck(next.courses[3]),{body:motion,options:acceleration});
+ assert.equal(next.courses[3].history.at(-1).text,motion+"\n\nQuick check\nA) 1 m/s²\nB) 2 m/s²\nC) 4 m/s²");
  const ask=requestSchema.parse({action:"Ask",answer:"Could you explain this slope?"});
  const context=JSON.parse(prepare({...next,active:3},ask,1797371524250).text);
  assert.equal(context.currentTask,motion);
@@ -118,6 +121,7 @@ if(process.argv[2]==="again"){
  assert.deepEqual(manual.coverage.J1,prior.course.uec.coverage.J1);
  const a=receive(initial(),load("out"),true);assert.ok(saveStudy(a,true));
  checkPlan(a);
+ assert.deepEqual(activeQuickCheck(a.courses[0]),{body:"2³ = ?",options:["6","8","9"]});
  a.courses[2].uec.todayBudget=dayOff;
  const adaptive=a.courses[3];
  assert.equal(a.courses[1].uec.subjectFocus,"auto");
@@ -135,7 +139,7 @@ if(process.argv[2]==="again"){
  const active=a.active;
  a.active=3;
  const request=requestSchema.parse({action:"Continue",subjectFocus:"P"});
- const reply={timerMinutes:7,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:motion}};
+ const reply={timerMinutes:7,choices:acceleration,directive:{unit:"P2",reason:"Apply slope in motion",minutes:12,task:motion}};
  applyReply(a,request,[],JSON.stringify(reply),1797371523000,1797371523250);
  assert.equal(adaptive.uec.subjectFocus,"P");
  a.active=active;

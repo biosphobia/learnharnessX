@@ -25,6 +25,7 @@ struct ProposedStep:Decodable {
 struct CoachChoice:Decodable {
     let directive:CoachDirective
     var timerMinutes:SuggestedMinutes?
+    var choices:QuickOptions?
 }
 struct UnitCheck:Decodable {
     let unit:String
@@ -680,7 +681,7 @@ extension Notebook {
         """
     }
 
-    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date(), timerMinutes:Int? = nil, requestedAt:Date? = nil, subjectFocus:String? = nil) throws {
+    mutating func chooseUEC(_ d:CoachDirective,now:Date = Date(), timerMinutes:Int? = nil, requestedAt:Date? = nil, subjectFocus:String? = nil, choices:QuickOptions? = nil) throws {
         var l = lessons[active]
         guard let c = l.course, let u = c.uec, !u.diagnostic, !c.quiet, u.oral == nil,
               c.exams.last.map({$0.percent == nil}) != true, l.thoughts.isEmpty, !l.hasPhotoDraft else {
@@ -705,7 +706,8 @@ extension Notebook {
         let target = timerMinutes.flatMap { l.allowsTimerOffer(.daily) && (1...d.minutes).contains($0) ? $0 : nil }
         let action = UECPace.activity(selected)
         l.entries.append(Entry(coach:false,text:action,atMs:StudyTimer.milliseconds(requestedAt ?? now),origin:"action",activity:action))
-        l.entries.append(Entry(coach:true,text:d.task,atMs:stamp,origin:"coach",activity:action,timerMinutes:target,studyTopics:[unit.title]))
+        let question = choices?.appending(to:d.task) ?? d.task
+        l.entries.append(Entry(coach:true,text:question,atMs:stamp,origin:"coach",activity:action,timerMinutes:target,studyTopics:[unit.title]))
         lessons[active] = l
     }
 }

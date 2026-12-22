@@ -7,13 +7,15 @@ import {effectiveSubject, focusedSkill} from "../src/core/android-study/adaptive
 import { ChatGPTConnection } from "./settings/chatgpt-connection";
 import { useSettingsDialog } from "./settings/settings-dialog";
 import {CoachPanel, diagnosticBlanks} from "./study-coach-panel";
+import {QuickCheck} from "./study-quick-check";
+import {activeQuickCheck} from "../src/core/android-study/quick-checks";
 import {PhotoStrip, WorkPhotos} from "./work-photos";
 import type {TaggedPhoto} from "../src/core/android-study/photos";
 import {StudyStopwatch} from "./study-stopwatch";
 import {current as activeRun, pendingOffer} from "../src/core/android-study/stopwatch";
 import {StudyProgress} from "./study-progress";
 
-import {ArrowDownUp, ArrowUp, BookOpen, ChevronDown, LoaderCircle, PenLine, Search, Settings, X} from "lucide-react";
+import {ArrowDownUp, ArrowUp, BookOpen, ChevronDown, ListChecks, LoaderCircle, PenLine, Search, Settings, X} from "lucide-react";
 import coach from "../src/core/android-study/version.json";
 import {ConfidenceScale, DeskTitle, EarlierTurns, GuidedReply, StudyNavigation, SubjectPicker} from "./study-desk";
 import { confidenceLabel } from "../src/core/android-study/confidence";
@@ -295,6 +297,17 @@ export default function AndroidStudy() {
    change={running?setExamPhotos:setPhotos}
    disabled={!!(running && !left(e,now))} loading={processing} processing={processPhotos}
    legacy={!!(running&&e.items[e.index]!.photo)}/>;
+ const quick = tab==="Today" && !pending ? activeQuickCheck(c) : undefined;
+ const replyInput = <>
+   <textarea rows={3} maxLength={20000} aria-label="Your answer"
+     lang={oral?"ja":undefined}
+     placeholder={oral?"日本語で説明してください…":c.quiet?"Show your steps or attach your working.":quick?"Optional working or question":"Show your steps, ask a question or tell Coach where to go next."}
+     value={answer} onChange={ev=>type(ev.target.value)}/>
+   <div className="reply-tools">
+     {paperInput}
+     {!c.quiet && !quick && button("Hint")}
+   </div>
+ </>;
  const seconds = e ? left(e, now) : 0;
  const dirtyExam=!!running && (examPhotos!==undefined || draft!==e.items[e.index]?.answer);
  const expiredDraft=!!running && !seconds && dirtyExam;
@@ -386,7 +399,7 @@ export default function AndroidStudy() {
 								change={subjectFocus=>turn("Continue",{subjectFocus})}/>
 							{!ticking && timer}
 						</div>
-						{hasDraft && <div className="switch-hint">Send or clear your draft to switch subjects.</div>}
+						{hasDraft && !quick && <div className="switch-hint">Send or clear your draft to switch subjects.</div>}
 					</>}
 					{written && !pending && <UECBudget key={c.id} db={db} now={now} send={send}/>}
 					{(tab==="Progress" || tab==="Map") && <div className="progress-tabs" role="group" aria-label="Progress views">
@@ -443,7 +456,7 @@ export default function AndroidStudy() {
               <button type="button" onClick={()=>void send({op:"timer",mode:"dismiss"})}>No thanks</button>
              </div>
             )}
-            <GuidedReply text={latest.text} directive={written ? c.uec?.directive : undefined}/>
+            <GuidedReply text={quick?.body ?? latest.text} directive={written ? c.uec?.directive : undefined}/>
 										</section>
 									) : (
 										<p>Start with a diagnostic. Show the steps you trust and flag anything you’re unsure about.</p>
@@ -466,18 +479,21 @@ export default function AndroidStudy() {
 									)}
 									{latest && (
                                         <section className="answer-card" id="answer">
-                                            <div className="reply-top">
-                                                <span className="caption"><PenLine size={17}/>{c.quiet?"Your answer":"Your reply"}</span>
-                                                <button className="compact" onClick={()=>revealSection("question")}><ArrowUp size={15}/>Question</button>
-                                            </div>
-                                            <textarea rows={3} maxLength={20000} aria-label="Your answer"
-                                                lang={oral?"ja":undefined}
-                                                placeholder={oral?"日本語で説明してください…":c.quiet?"Show your steps or attach your working.":"Show your steps, ask a question or tell Coach where to go next."}
-                                                value={answer} onChange={ev=>type(ev.target.value)}/>
-                                            <div className="reply-tools">
-                                                {paperInput}
-                                                {!c.quiet && button("Hint")}
-                                            </div>
+                                            {quick ? <>
+                                                <div className="reply-top">
+                                                    <span className="caption"><ListChecks size={18}/>Quick check</span>
+                                                    <button className="compact" onClick={()=>turn("Hint")}>Hint</button>
+                                                </div>
+                                                <QuickCheck key={c.id+":"+c.history.length} options={quick.options} answer={answer} type={type} pages={photos.length}>
+                                                    {replyInput}
+                                                </QuickCheck>
+                                            </> : <>
+                                                <div className="reply-top">
+                                                    <span className="caption"><PenLine size={17}/>{c.quiet?"Your answer":"Your reply"}</span>
+                                                    <button className="compact" onClick={()=>revealSection("question")}><ArrowUp size={15}/>Question</button>
+                                                </div>
+                                                {replyInput}
+                                            </>}
                                             <ConfidenceScale value={confidence} rate={rate}/>
                                             <div className="line submit-row">
                                                 {oral?<button className="go" disabled={!answer.trim()&&!photo} onClick={()=>turn("Check my work")}>{oral.step===2?"Finish and grade":"Submit explanation"}</button>:button("Check my work",true)}

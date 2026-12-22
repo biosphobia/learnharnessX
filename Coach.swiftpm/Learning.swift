@@ -333,7 +333,8 @@ extension Notebook {
         }
         return [first.id]+linked.prefix(2).map{$0.id}
     }
-    mutating func accept(_ reply:Reply,action:Action,targets:[String],now:Date = Date(),requestedAt:Date? = nil) {
+    mutating func accept(_ reply:Reply,action:Action,targets:[String],now:Date = Date(),requestedAt:Date? = nil,
+                         submission:Entry? = nil, submittedText:String? = nil) {
         guard lessons[active].course?.uec?.oral == nil, !reply.message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
               reply.message != "SILENT" else { return }
         upgradeLearning()
@@ -342,23 +343,43 @@ extension Notebook {
         var course = l.course ?? Course()
         let assist = l.assisted == true
         var answer = reply
+        // Read the open question before adding this submission or its follow-up.
+        let quick = action == .answer && l.openQuickCheck != nil
+        let unknown = quick && ["?", "？"].contains((submittedText ?? l.thoughts).trimmingCharacters(in:.whitespacesAndNewlines))
+        if let submission { l.entries.append(submission) }
         let followUp = course.uec?.followUp(reply,action:action)
         let canOffer = l.allowsTimerOffer(.daily)
         if let step = followUp, !answer.message.contains(step.task) {
             answer.message += "\n\n" + step.task
         }
+        if let options = reply.choices, l.allowsQuickCheck(action), course.uec == nil || followUp != nil {
+            answer.message = options.appending(to:answer.message)
+        }
         let submitted = requestedAt ?? now
         var recorded = Set<String>()
         if action == .answer {
             if var u = course.uec {
-                let observed = (reply.unitChecks ?? []).filter { u.canAssess($0.unit) }
+                let observed = (reply.unitChecks ?? []).filter {
+                    u.canAssess($0.unit) && (!quick || (!unknown && $0.result == "miss"))
+                }
                 if u.directive == nil && !u.checked.contains(u.index) { u.checked.append(u.index) }
                 recorded = u.record(observed,assisted:assist,now:submitted)
                 course.uec = u
                 course.quiet = false
             }
             var checks = reply.checks ?? []
-            if checks.isEmpty, let claim = reply.claim, let evidence = reply.evidence {
+            if quick {
+                // A choice can reveal a misconception, never prove a derivation or
+                // postpone an existing recall. Keep the timed work and feedback.
+                answer.claim = nil
+                answer.ready = nil
+                checks = checks.compactMap { check in
+                    guard !unknown, check.result == "miss" else { return nil }
+                    var miss = check
+                    miss.dimensions = ["recognition"]
+                    return miss
+                }
+            } else if checks.isEmpty, let claim = reply.claim, let evidence = reply.evidence {
                 checks = [Judgment(name:claim,result:"independent",dimensions:["meaning"],evidence:evidence)]
             }
             data.assess(checks,lesson:&l,course:&course,now:submitted)
@@ -369,6 +390,8 @@ extension Notebook {
         l.apply(answer,action:action,now:now)
         if l.entries.count > count, !recorded.isEmpty {
             l.entries[count].studyTopics = UECPlan.data.syllabus.filter{ recorded.contains($0.id) }.map { $0.title }
+        } else if l.entries.count > count, quick, let topic = course.uec?.directive?.topic {
+            l.entries[count].studyTopics = [topic.title]
         }
         if let claim = answer.claim, action == .answer {
             let k = Concept.key(claim)
@@ -384,10 +407,13 @@ extension Notebook {
             l.focus = unit.title
             l.assisted = false
             l.exercise = Exercise(targets:[],start:now,review:(course.uec?.coverage[unit.id]?.passes ?? 0) > 0,method:"Coach · "+unit.id)
-            if recorded.isEmpty { l.entries[count].studyTopics = [unit.title] }
+            if l.entries[count].studyTopics == nil { l.entries[count].studyTopics = [unit.title] }
             if action == .answer, canOffer, let minutes = reply.timerMinutes?.value, minutes <= step.minutes {
                 l.entries[count].timerMinutes = minutes
             }
+        } else if action == .ask, course.uec == nil, reply.choices?.lines != nil, l.allowsQuickCheck(action) {
+            l.exercise = Exercise(targets:[],start:now,review:false,method:"Quick check")
+            l.assisted = false
         } else if action == .hint || action == .ask || action.passive || action == .compare {
             if l.exercise != nil { l.assisted = true }
         } else {

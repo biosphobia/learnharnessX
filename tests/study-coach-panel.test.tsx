@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { ConfidenceScale, GuidedReply, SubjectPicker, StudyNavigation } from "../components/study-desk.tsx";
 import { CoachPanel, diagnosticBlanks } from "../components/study-coach-panel.tsx";
+import { QuickCheck, quickDraft } from "../components/study-quick-check.tsx";
 import { challenge, launch } from "../src/core/android-study/uec.ts";
 import { initial } from "../src/core/android-study/engine.ts";
 import { UECBudget, UECCard } from "../components/uec-plan.tsx";
@@ -94,6 +95,37 @@ test("Visual parsing bounds work, preserves ordinary code, and degrades safely",
 function screen(element:React.ReactElement) {
 	return parseHTML("<html><body>"+renderToStaticMarkup(element)+"</body></html>").document;
 }
+test("Quick checks select and restore a single option without losing typed work or attached pages",()=>{
+	const options=["Increasing","Decreasing","Constant"];
+	const notes="I compared the endpoints.\nIs the slope negative?";
+	const draft=(text:string)=>quickDraft(options,text);
+	assert.equal(draft("").selected,-1);
+	assert.equal(draft("").pick(1),"B) Decreasing");
+	assert.equal(draft("").pick(3),"?");
+	const first=draft(notes).pick(0);
+	assert.equal(first,"A) Increasing\n"+notes);
+	const change=draft(first).pick(2);
+	assert.equal(change,"C) Constant\n"+notes);
+	assert.equal(draft(change).pick(2),notes);
+	const doc=screen(<QuickCheck options={options} answer={change} type={()=>{}} pages={2}><textarea/></QuickCheck>);
+	assert.equal(doc.querySelectorAll("button[aria-pressed=true]").length,1);
+	assert.match(doc.querySelector("button[aria-pressed=true]")!.textContent!,/Constant/);
+	assert.match(doc.querySelector("details[open] summary")!.textContent!,/Typed reply.*2 photos/);
+});
+test("Quick checks accept Not sure and render safe math without clickable or embedded markup",()=>{
+	const options=[String.raw`$\frac{1}{2}$ m/s`,"$\\badcommand$",'<img src="https://example.invalid/">'];
+	const doc=screen(<QuickCheck options={options} answer="?" type={()=>{}} pages={0}><textarea/></QuickCheck>);
+	assert.equal(doc.querySelectorAll('[role="group"] button[type="button"]').length,4);
+	assert.equal(doc.querySelectorAll("button .katex").length,1);
+	assert.match(doc.querySelector("button[aria-pressed=true]")!.textContent!,/Not sure/);
+	assert.equal(doc.querySelector("img, a, script, details[open]"),null);
+	assert.match(doc.querySelector(".quick-check")!.textContent!,/badcommand/);
+});
+test("Earlier quick checks remain readable history without active controls",()=>{
+	const doc=screen(<GuidedReply text={"What sign?\n\nQuick check\nA) Positive\nB) Negative"}/>);
+	assert.match(doc.body.textContent!,/Positive.*Negative/s);
+	assert.equal(doc.querySelector(".quick-check, button[aria-pressed]"),null);
+});
 test("The five confidence buttons reflect saved scores and old drafts without pre-rating an answer",()=>{
 	for (const [value,selected] of Object.entries({Low:"1",Medium:"3",High:"5",Unrated:"",1:"1",2:"2",3:"3",4:"4",5:"5"})) {
 		const doc=screen(<ConfidenceScale value={value} rate={()=>{}}/>);

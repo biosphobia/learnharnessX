@@ -303,7 +303,8 @@ import PencilKit
         voice.interrupt()
         observeJob?.cancel()
         let context = book.uecContext(choosing:true,subjectFocus:subjectFocus)
-        let instructions = [Doctrine.shared,u.switchInstructions(subjectFocus),
+        let instructions = [Doctrine.shared,u.switchInstructions(subjectFocus),UECPlan.data.quickChecks,
+                            "Write the choices as plain text or Unicode math.",
                             Doctrine.figures("directive.task"), lesson.allowsTimerOffer(.daily) ? Doctrine.optionalTimer : ""].joined(separator:"\n")
         job = Task {
             defer { if runID == id { busy = false } }
@@ -314,12 +315,12 @@ import PencilKit
                 guard boardChange == change else { throw Failure("Your page changed. Finish your work and ask Coach again.") }
                 flush()
                 guard !dirty else { return }
-                try book.chooseUEC(reply.directive,timerMinutes:reply.timerMinutes?.value,requestedAt:requestedAt,subjectFocus:subjectFocus)
+                try book.chooseUEC(reply.directive,timerMinutes:reply.timerMinutes?.value,requestedAt:requestedAt,subjectFocus:subjectFocus,choices:reply.choices)
                 pad.load(sheet)
                 plugins.offer = nil
                 boardChange = UUID()
                 flush()
-                if book.prefs.readAloud && !muted { voice.speak(reply.directive.task,book.prefs) }
+                if book.prefs.readAloud && !muted { voice.speak(lesson.entries.last?.text ?? reply.directive.task,book.prefs) }
             } catch {
                 if id == runID { alert = error.localizedDescription }
             }
@@ -409,6 +410,11 @@ import PencilKit
         let sources = [.diagnose,.start,.daily,.resume].contains(action) ? course.syllabus : ""
         let uecTask = course.uec.map { $0.index == 0 && !$0.diagnostic && $0.directive == nil ? "Diagnosis already complete" : $0.challenge } ?? ""
         let evidence = [.answer, .ask].contains(action) && course.uec != nil ? book.uecContext(choosing:false) : ""
+        let quick = sendsPhotos ? l.quickCheck : nil
+        let choiceContext = quick.map {
+            let stem = course.uec?.directive?.task ?? $0.body
+            return "Open quick check\n" + stem + "\n" + $0.lines.joined(separator:"\n")
+        } ?? ""
         let material = """
         \(evidence)
         Current UEC task (follow more recent corrections in the conversation): \(uecTask)
@@ -423,6 +429,7 @@ import PencilKit
         Previous typed pages: \(previous)
         Current scratchpad: \(sheet.typed)
         \(Polynomial.check(sheet.typed))
+        \(choiceContext)
         Reasoning or question: \(l.thoughts)
         Confidence: \(l.confidence)
         Earlier spoken thoughts from this lesson, possibly mistranscribed or tentative: \(remembered)
@@ -449,7 +456,9 @@ import PencilKit
             toolHint += "\nCurrently open: " + activeTool.current.title + ". You cannot see its controls. Ask for the learner’s prediction or observations. Do not assume results."
         }
         let guided = course.uec?.instructions(action,allowTimer:l.allowsTimerOffer(.daily)) ?? ""
-        let instructions = Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + guided
+        let choices = l.allowsQuickCheck(action) ? "\n" + UECPlan.data.quickChecks +
+            "\nWrite choices as plain text or Unicode math. When checking a pick, earlier scratchpad work may be unrelated." : ""
+        let instructions = Doctrine.prompt(prefs,l,action) + (action.passive ? "" : Doctrine.mastery) + toolHint + guided + choices
         let payload:Object = ["model":account.model,"store":false,"stream":true,"instructions":instructions,"input":[["role":"user","content":content]]]
         let effort = CoachEffort.choose(action,lesson:l,text:[l.thoughts,sheet.typed,words].joined(separator:" "))
         let hasWork = ![l.thoughts,sheet.typed].joined().trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
@@ -491,13 +500,10 @@ import PencilKit
                         plugins.offer = proposal
                     }
                 }
-                if !action.passive {
-                    lesson.entries.append(Entry(coach:false,photos:uploads,text:submitted,atMs:StudyTimer.milliseconds(schedule.now),
-                                                origin:hasWork ? "learner" : "action",activity:action.rawValue))
-                    if uploads != nil && lesson.draftPhotos == uploads { lesson.draftPhotos = nil }
-                }
-
-                book.accept(reply,action:action,targets:targets,requestedAt:schedule.now)
+                let entry = action.passive ? nil : Entry(coach:false,photos:uploads,text:submitted,atMs:StudyTimer.milliseconds(schedule.now),
+                                                         origin:hasWork ? "learner" : "action",activity:action.rawValue)
+                book.accept(reply,action:action,targets:targets,requestedAt:schedule.now,submission:entry,submittedText:l.thoughts)
+                if uploads != nil && lesson.draftPhotos == uploads { lesson.draftPhotos = nil }
                 if !action.passive && lesson.thoughts == l.thoughts { lesson.thoughts = ""; lesson.confidence = "Unrated" }
                 if prefs.readAloud && !muted && voice.transcript.isEmpty {
                     let remainder = action == .observe ? reply.message : stream.remainingSpeech(lesson.entries.last?.text ?? reply.message)
